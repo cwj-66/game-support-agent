@@ -1,0 +1,111 @@
+/* Design tokens. A calm pale-blue ground; surfaces are frosted materials layered over it,
+   heavier for structure (the conversation sheet), lighter for floating controls (liquid glass).
+   Ink is tinted navy so text belongs with the blue accent. */
+
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('../assets/fonts/space-grotesk.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2013-2014, U+2018-201D, U+2026, U+20AC;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Ground: flat pale blue with two soft tints, so glass has something to bend */
+  --bg: #e9f1fa;
+  --bg-glow-a: rgb(160 198 240 / 55%);
+  --bg-glow-b: rgb(186 214 244 / 60%);
+
+  /* Materials */
+  --sheet: rgb(248 250 253 / 82%);
+  --sheet-solid: #f5f8fc;
+  --panel: rgb(246 249 253 / 66%);
+  --panel-solid: #eef3f9;
+  --well: rgb(15 40 80 / 5%);
+  --well-strong: rgb(15 40 80 / 8%);
+  --blur-sheet: blur(30px) saturate(165%);
+  --blur-panel: blur(22px) saturate(160%);
+  --edge-light: rgb(255 255 255 / 75%);
+  --line: rgb(15 40 80 / 10%);
+  --line-strong: rgb(15 40 80 / 18%);
+  --shadow-sheet: 0 30px 80px rgb(18 48 92 / 18%), 0 6px 18px rgb(18 48 92 / 8%);
+  --shadow-panel: 0 18px 48px rgb(18 48 92 / 12%), 0 2px 6px rgb(18 48 92 / 6%);
+  --shadow-pop: 0 16px 40px rgb(18 48 92 / 18%), 0 2px 6px rgb(18 48 92 / 10%);
+
+  /* Ink */
+  --ink: #0e1a2b;
+  --text: #283850;
+  --muted: #4f5f76;
+  --faint: #66758b;
+
+  /* Accent: one blue, for actions, selection and live state */
+  --accent: #1d62bd;
+  --accent-hover: #174f9c;
+  --accent-soft: rgb(29 98 189 / 10%);
+  --accent-line: rgb(29 98 189 / 28%);
+  --on-accent: #fbfdff;
+
+  /* Roles */
+  --human: #8a4f0c;
+  --human-soft: #fbf1df;
+  --human-line: #ecd3a6;
+  --ok: #23694a;
+  --ok-soft: rgb(35 105 74 / 10%);
+  --warn: #8a5a0b;
+  --warn-soft: rgb(176 120 20 / 12%);
+  --danger: #b0302a;
+  --danger-soft: rgb(176 48 42 / 10%);
+  --danger-line: rgb(176 48 42 / 28%);
+
+  /* Type */
+  --font-ui: 'Space Grotesk', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  --font-code: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-body: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 26px;
+  --text-3xl: 34px;
+
+  /* Space */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Shape: bigger surfaces, bigger radii */
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+
+  /* Layout */
+  --gutter: 16px;
+  --topbar-h: 60px;
+  --container: 1560px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-micro: 140ms;
+  --dur-short: 220ms;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --sheet: var(--sheet-solid);
+    --panel: var(--panel-solid);
+    --blur-sheet: none;
+    --blur-panel: none;
+  }
+}

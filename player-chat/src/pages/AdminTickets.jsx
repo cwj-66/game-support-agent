@@ -1,36 +1,38 @@
 import { demoFetch } from '../access'
-import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Table,
-  Tag,
   Select,
   Input,
   Drawer,
-  Descriptions,
   Spin,
-  Empty,
   message,
-  Typography,
-  Button,
+  Skeleton,
 } from 'antd'
 import { API_BASE } from '../config'
 import { AUTH_HEADERS, REVIEWER_ID } from '../adminAuth'
 import {
   STATUS_OPTIONS,
-  STATUS_MAP,
-  PRIORITY_MAP,
   CATEGORY_MAP,
   formatTime,
+  statusChip,
+  priorityChip,
 } from '../ticketMeta'
 import './AdminPage.css'
+import { TEAM_BY_ID, TEAM_OPTIONS, routingLabel } from '../supportTeams'
 
 function AdminTickets() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const queue = searchParams.get('queue') || ''
+  const team = TEAM_BY_ID[queue]
   const [tickets, setTickets] = useState([])
   const [total, setTotal] = useState(0)
   const [stats, setStats] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const requestSequence = useRef(0)
   const [statusFilter, setStatusFilter] = useState('')
   const [uidFilter, setUidFilter] = useState('')
   const [page, setPage] = useState(1)
@@ -41,6 +43,8 @@ function AdminTickets() {
   const [editStatus, setEditStatus] = useState('pending')
   const [editReply, setEditReply] = useState('')
   const [saving, setSaving] = useState(false)
+  const [assignment, setAssignment] = useState('')
+  const [assigning, setAssigning] = useState(false)
 
   const fetchStats = useCallback(async () => {
     try {
@@ -52,7 +56,9 @@ function AdminTickets() {
   }, [])
 
   const fetchTickets = useCallback(async () => {
+    const sequence = ++requestSequence.current
     setLoading(true)
+    setLoadError(false)
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -60,23 +66,28 @@ function AdminTickets() {
       })
       if (statusFilter) params.set('status', statusFilter)
       if (uidFilter.trim()) params.set('player_uid', uidFilter.trim())
+      if (queue) params.set('queue', queue)
 
       const res = await demoFetch(`${API_BASE}/ticket/admin/list?${params}`, {
         headers: AUTH_HEADERS,
       })
       if (!res.ok) {
-        message.error('获取工单列表失败')
-        return
+        throw new Error('获取工单列表失败')
       }
       const data = await res.json()
+      if (sequence !== requestSequence.current) return
       setTickets(data.tickets || [])
       setTotal(data.total || 0)
     } catch {
-      message.error('网络异常，请检查后端是否启动')
+      if (sequence !== requestSequence.current) return
+      setLoadError(true)
+      message.error('工单加载失败，请重试')
     } finally {
-      setLoading(false)
+      if (sequence === requestSequence.current) setLoading(false)
     }
-  }, [page, pageSize, statusFilter, uidFilter])
+  }, [page, pageSize, statusFilter, uidFilter, queue])
+
+  useEffect(() => { setPage(1) }, [queue])
 
   useEffect(() => {
     fetchStats()
@@ -103,6 +114,7 @@ function AdminTickets() {
       setCurrentTicket(ticket)
       setEditStatus(ticket.status)
       setEditReply(ticket.agent_reply || '')
+      setAssignment(ticket.routing?.category || '')
     } catch {
       message.error('网络异常')
       setDrawerOpen(false)
@@ -127,124 +139,80 @@ function AdminTickets() {
     finally { setSaving(false) }
   }
 
+  const assignTicket = async () => {
+    if (!assignment || !currentTicket || assigning) return
+    setAssigning(true)
+    try {
+      const response = await demoFetch(`${API_BASE}/ticket/admin/${currentTicket.ticket_id}/assign`, {
+        method: 'POST', headers: { ...AUTH_HEADERS, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: assignment }),
+      })
+      if (!response.ok) throw new Error('分派保存失败')
+      setCurrentTicket(await response.json()); fetchTickets()
+      message.success('已分派至对应客服队列')
+    } catch (error) { message.error(error.message || '分派保存失败') }
+    finally { setAssigning(false) }
+  }
+
+  const routingChip = (routing) => <span className={`chip ${routing?.status === 'assigned' ? '' : 'chip-warn'}`}>{routingLabel(routing)}</span>
+
   const columns = [
     {
-      title: '工单号',
-      dataIndex: 'ticket_id',
-      key: 'ticket_id',
-      width: 160,
-      ellipsis: true,
-    },
-    {
-      title: '玩家 UID',
-      dataIndex: 'player_uid',
-      key: 'player_uid',
-      width: 100,
-    },
-    {
-      title: '标题',
+      title: '工单',
       dataIndex: 'title',
       key: 'title',
-      ellipsis: true,
+      render: (title, record) => <button type="button" className="ticket-link" onClick={() => openDetail(record.ticket_id)}>
+        <span className="ticket-title">{title}</span><span className="ticket-id num">{record.ticket_id}</span>
+      </button>,
     },
+    { title: '玩家', dataIndex: 'player_uid', key: 'player_uid', width: 96, render: (uid) => <span className="num">{uid}</span> },
+    { title: '状态', dataIndex: 'status', key: 'status', width: 96, render: statusChip },
+    { title: '优先级', dataIndex: 'priority', key: 'priority', width: 104, render: priorityChip },
     {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'status',
-      width: 90,
-      render: (status) => {
-        const info = STATUS_MAP[status] || { text: status, color: 'default' }
-        return <Tag color={info.color}>{info.text}</Tag>
-      },
+      title: '分派', key: 'routing', width: 190,
+      render: (_, record) => <>{routingChip(record.routing)}
+        <div className="ticket-assignee code">{record.routing?.assignee_id || '等待人工确认'}</div></>,
     },
-    {
-      title: '优先级',
-      dataIndex: 'priority',
-      key: 'priority',
-      width: 90,
-      render: (priority) => {
-        const info = PRIORITY_MAP[priority] || { text: priority, color: 'default' }
-        return <Tag color={info.color}>{info.text}</Tag>
-      },
-    },
-    {
-      title: '创建时间',
-      dataIndex: 'created_at',
-      key: 'created_at',
-      width: 170,
-      render: (val) => formatTime(val),
-    },
-    {
-      title: '操作',
-      key: 'action',
-      width: 80,
-      render: (_, record) => (
-        <Typography.Link onClick={() => openDetail(record.ticket_id)}>
-          详情
-        </Typography.Link>
-      ),
-    },
+    { title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: 150, render: (val) => <span className="num cell-muted">{formatTime(val)}</span> },
   ]
+
+  const statValue = (value) => (loading || !stats ? <Skeleton.Input active size="small" style={{ width: 40, minWidth: 40 }} /> : value)
+  const heading = team?.name || (queue === 'unassigned' ? '待分派工单' : '全部工单')
 
   return (
     <>
       <header className="admin-topbar">
-        <h1>工单</h1>
+        <div>
+          <h1>{heading}</h1>
+          <p className="admin-topbar-meta">
+            {team ? `${team.description} 接单岗位 ${team.agent_id}。`
+              : queue === 'unassigned' ? '尚未分类、信息不足、模型信心低或自动分派失败的工单。打开详情可以人工指定客服队列。'
+              : '所有玩家提交的工单。助手会按问题类型自动分派到对应客服队列。'}
+          </p>
+        </div>
         <div className="admin-topbar-actions">
-          <span className="admin-topbar-meta">数据来自 MySQL support_tickets</span>
-          <Button size="small" onClick={() => navigate('/accounts')}>
-            退出
-          </Button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/accounts')}>退出</button>
         </div>
       </header>
 
       <div className="admin-content">
-        <div className="stats-row stats-row-5">
-          <div className="stat-card">
-            <div className="stat-icon pending">📋</div>
-            <div className="stat-info">
-              <div className="stat-value">{stats?.total ?? '—'}</div>
-              <div className="stat-label">全部</div>
-            </div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon waiting">⏳</div>
-            <div className="stat-info">
-              <div className="stat-value">{stats?.pending ?? '—'}</div>
-              <div className="stat-label">待处理</div>
-            </div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon waiting">🔄</div>
-            <div className="stat-info">
-              <div className="stat-value">{stats?.processing ?? '—'}</div>
-              <div className="stat-label">处理中</div>
-            </div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon pending">✅</div>
-            <div className="stat-info">
-              <div className="stat-value">{stats?.resolved ?? '—'}</div>
-              <div className="stat-label">已解决</div>
-            </div>
-          </div>
-          <div className="stat-card">
-            <div className="stat-icon risk">⚠️</div>
-            <div className="stat-info">
-              <div className="stat-value">{stats?.escalated ?? '—'}</div>
-              <div className="stat-label">已升级</div>
-            </div>
-          </div>
-        </div>
+        <dl className="stat-strip" aria-label="全部工单统计">
+          <div><dt>全部</dt><dd className="stat-value num">{statValue(stats?.total)}</dd></div>
+          <div><dt>待处理</dt><dd className="stat-value num">{statValue(stats?.pending)}</dd></div>
+          <div><dt>处理中</dt><dd className="stat-value num">{statValue(stats?.processing)}</dd></div>
+          <div><dt>已解决</dt><dd className="stat-value num">{statValue(stats?.resolved)}</dd></div>
+          <div><dt>已升级</dt><dd className={`stat-value num${stats?.escalated ? ' is-alert' : ''}`}>{statValue(stats?.escalated)}</dd></div>
+        </dl>
 
-        <div className="table-card">
+        <section className="table-card" aria-label={heading}>
           <div className="table-card-header">
-            <h3>全部工单</h3>
+            <span className="cell-muted">{loading ? '正在加载…' : `共 ${total} 条`}</span>
             <div className="admin-ticket-filters">
               <Input.Search
                 allowClear
-                placeholder="玩家 UID"
-                style={{ width: 160 }}
+                placeholder="按玩家 UID 查找"
+                aria-label="按玩家 UID 查找"
+                style={{ width: 180 }}
                 onSearch={(val) => {
                   setUidFilter(val)
                   setPage(1)
@@ -253,6 +221,7 @@ function AdminTickets() {
               <Select
                 value={statusFilter}
                 options={STATUS_OPTIONS}
+                aria-label="按状态筛选"
                 style={{ width: 130 }}
                 onChange={(val) => {
                   setStatusFilter(val)
@@ -261,103 +230,98 @@ function AdminTickets() {
               />
             </div>
           </div>
-          <Spin spinning={loading}>
-            {tickets.length === 0 && !loading ? (
-              <Empty description="数据库中暂无工单" />
-            ) : (
-              <Table
-                rowKey="ticket_id"
-                columns={columns}
-                dataSource={tickets}
-                pagination={{
-                  current: page,
-                  pageSize,
-                  total,
-                  showSizeChanger: true,
-                  showTotal: (t) => `共 ${t} 条`,
-                  onChange: (p, ps) => {
-                    setPage(p)
-                    setPageSize(ps)
-                  },
-                }}
-              />
-            )}
-          </Spin>
-        </div>
+          {loading ? (
+            <div role="status" className="table-skeleton"><Skeleton active paragraph={{ rows: 5 }} title={false} /><span className="sr-only">正在加载工单…</span></div>
+          ) : loadError ? (
+            <div role="alert" className="tickets-empty">
+              <h2>工单没有加载出来</h2>
+              <p>可能是网络波动或访问已过期。</p>
+              <button type="button" className="btn" onClick={fetchTickets}>重新加载</button>
+            </div>
+          ) : tickets.length === 0 ? (
+            <div className="tickets-empty">
+              <h2>没有符合条件的工单</h2>
+              <p>{uidFilter || statusFilter ? '换个筛选条件试试。' : '这个队列现在是空的。'}</p>
+            </div>
+          ) : (
+            <Table
+              rowKey="ticket_id"
+              columns={columns}
+              dataSource={tickets}
+              scroll={{ x: 960 }}
+              pagination={total > pageSize ? {
+                current: page,
+                pageSize,
+                total,
+                showSizeChanger: true,
+                showTotal: (t) => `共 ${t} 条`,
+                onChange: (p, ps) => {
+                  setPage(p)
+                  setPageSize(ps)
+                },
+              } : false}
+            />
+          )}
+        </section>
       </div>
 
       <Drawer
-        title={currentTicket ? `工单 ${currentTicket.ticket_id}` : '工单详情'}
+        title={currentTicket ? currentTicket.title : '工单详情'}
         open={drawerOpen}
         onClose={() => {
           setDrawerOpen(false)
           setCurrentTicket(null)
         }}
-        width={520}
+        width={540}
         destroyOnHidden
       >
         <Spin spinning={detailLoading}>
           {currentTicket && (
-            <><Descriptions column={1} bordered size="small">
-              <Descriptions.Item label="玩家 UID">
-                {currentTicket.player_uid}
-              </Descriptions.Item>
-              <Descriptions.Item label="标题">{currentTicket.title}</Descriptions.Item>
-              <Descriptions.Item label="状态">
-                <Tag color={STATUS_MAP[currentTicket.status]?.color || 'default'}>
-                  {STATUS_MAP[currentTicket.status]?.text || currentTicket.status}
-                </Tag>
-              </Descriptions.Item>
-              <Descriptions.Item label="优先级">
-                <Tag color={PRIORITY_MAP[currentTicket.priority]?.color || 'default'}>
-                  {PRIORITY_MAP[currentTicket.priority]?.text || currentTicket.priority}
-                </Tag>
-              </Descriptions.Item>
-              {currentTicket.category && (
-                <Descriptions.Item label="分类">
-                  {CATEGORY_MAP[currentTicket.category] || currentTicket.category}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="问题描述">
-                <div className="ticket-desc">{currentTicket.description}</div>
-              </Descriptions.Item>
-              {currentTicket.agent_reply && (
-                <Descriptions.Item label="客服回复">
-                  <div className="ticket-reply">{currentTicket.agent_reply}</div>
-                </Descriptions.Item>
-              )}
-              {currentTicket.interrupt_reason && (
-                <Descriptions.Item label="转人工原因">
-                  {currentTicket.interrupt_reason}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="人工处理">
-                {currentTicket.human_reviewed ? '是' : '否'}
-              </Descriptions.Item>
-              {currentTicket.reviewer_id && (
-                <Descriptions.Item label="处理人">
-                  {currentTicket.reviewer_id}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="创建时间">
-                {formatTime(currentTicket.created_at)}
-              </Descriptions.Item>
-              {currentTicket.resolved_at && (
-                <Descriptions.Item label="解决时间">
-                  {formatTime(currentTicket.resolved_at)}
-                </Descriptions.Item>
-              )}
-            </Descriptions>
-            <section className="ticket-editor" style={{ marginTop: 24 }}>
-              <h3>处理工单</h3>
-              <label htmlFor="ticket-status">工单状态</label>
-              <Select id="ticket-status" aria-label="工单处理状态" style={{ width: '100%', margin: '8px 0 18px' }}
-                value={editStatus} options={STATUS_OPTIONS.filter((o) => o.value)} onChange={setEditStatus} />
-              <label htmlFor="ticket-reply">处理结果 / 客服回复</label>
-              <Input.TextArea id="ticket-reply" aria-label="工单处理结果" rows={4} maxLength={2000}
-                value={editReply} onChange={(e) => setEditReply(e.target.value)} style={{ margin: '8px 0 18px' }} />
-              <Button type="primary" loading={saving} onClick={saveTicket}>保存处理结果</Button>
-            </section></>
+            <>
+              <dl className="detail-list">
+                <dt>工单号</dt><dd className="num">{currentTicket.ticket_id}</dd>
+                <dt>玩家</dt><dd className="num">UID {currentTicket.player_uid}</dd>
+                <dt>状态</dt><dd>{statusChip(currentTicket.status)}</dd>
+                <dt>优先级</dt><dd>{priorityChip(currentTicket.priority)}</dd>
+                {currentTicket.category && <><dt>分类</dt><dd>{CATEGORY_MAP[currentTicket.category] || currentTicket.category}</dd></>}
+                <dt>创建时间</dt><dd className="num">{formatTime(currentTicket.created_at)}</dd>
+                {currentTicket.resolved_at && <><dt>解决时间</dt><dd className="num">{formatTime(currentTicket.resolved_at)}</dd></>}
+                {currentTicket.interrupt_reason && <><dt>转人工原因</dt><dd>{currentTicket.interrupt_reason}</dd></>}
+                <dt>人工处理</dt><dd>{currentTicket.human_reviewed ? `是${currentTicket.reviewer_id ? `，处理人 ${currentTicket.reviewer_id}` : ''}` : '否'}</dd>
+              </dl>
+
+              <section className="detail-section">
+                <h3>问题描述</h3>
+                <p className="detail-text">{currentTicket.description}</p>
+              </section>
+
+              <section className="detail-section">
+                <h3>自动分派</h3>
+                <dl className="detail-list">
+                  <dt>接单客服</dt><dd>{routingChip(currentTicket.routing)}</dd>
+                  <dt>分派结果</dt><dd>{currentTicket.routing?.status === 'assigned' ? <>已分派给 <span className="code">{currentTicket.routing.assignee_id}</span></> : '待分派'}</dd>
+                  <dt>分派依据</dt><dd>{currentTicket.routing?.reason || '历史工单尚未进行自动分类。'}</dd>
+                  {currentTicket.routing?.confidence != null && <><dt>模型自评信心</dt><dd className="num">{Math.round(currentTicket.routing.confidence * 100)}%</dd></>}
+                </dl>
+                <div className="ticket-assignment-form">
+                  <label htmlFor="ticket-assignee">改派到</label>
+                  <Select id="ticket-assignee" aria-label="接单客服" value={assignment || undefined} placeholder="选择客服队列" options={TEAM_OPTIONS} onChange={setAssignment} />
+                  <button type="button" className="btn" disabled={!assignment || assigning} onClick={assignTicket}>{assigning ? '正在分派…' : '确认分派'}</button>
+                </div>
+              </section>
+
+              <section className="detail-section ticket-editor">
+                <h3>处理工单</h3>
+                <label className="field-label" htmlFor="ticket-status">工单状态</label>
+                <Select id="ticket-status" aria-label="工单处理状态" style={{ width: '100%' }}
+                  value={editStatus} options={STATUS_OPTIONS.filter((o) => o.value)} onChange={setEditStatus} />
+                <label className="field-label" htmlFor="ticket-reply">回复玩家</label>
+                <Input.TextArea id="ticket-reply" aria-label="工单处理结果" autoSize={{ minRows: 4, maxRows: 10 }} maxLength={2000} showCount
+                  value={editReply} onChange={(e) => setEditReply(e.target.value)} />
+                <p className="field-help">玩家在「我的工单」里会看到这段回复。</p>
+                <button type="button" className="btn btn-primary" disabled={saving} onClick={saveTicket}>{saving ? '正在保存…' : '保存处理结果'}</button>
+              </section>
+            </>
           )}
         </Spin>
       </Drawer>

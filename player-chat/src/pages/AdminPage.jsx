@@ -3,15 +3,10 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Table,
-  Button,
   Input,
-  Empty,
   message,
-  Typography,
   Spin,
   Drawer,
-  Tag,
-  Alert,
 } from 'antd'
 import { API_BASE } from '../config'
 import { AUTH_HEADERS, REVIEWER_ID, PUBLIC_READ_ONLY } from '../adminAuth'
@@ -20,10 +15,14 @@ import './AdminPage.css'
 const HISTORY_POLL_INTERVAL = 3000
 const IDLE_LIMIT_SECONDS = 300  // 与后端 HUMAN_USER_IDLE_SECONDS 保持一致
 
-const RISK_COLOR = {
-  low: 'green',
-  medium: 'orange',
-  high: 'red',
+const RISK = {
+  low: { text: '低风险', tone: 'ok' },
+  medium: { text: '中风险', tone: 'warn' },
+  high: { text: '高风险', tone: 'danger' },
+}
+const riskChip = (level) => {
+  const info = RISK[level]
+  return <span className={`chip${info ? ` chip-${info.tone}` : ''}`}>{info?.text || '未评估'}</span>
 }
 
 /** 计算距现在多少秒（isoStr 为 null 时返回 null） */
@@ -223,199 +222,103 @@ function AdminPage() {
 
   const columns = [
     {
-      title: '会话ID',
-      dataIndex: 'session_id',
-      key: 'session_id',
-      width: 130,
-      ellipsis: true,
-      render: (id) => <Typography.Text code>{id}</Typography.Text>,
-    },
-    {
-      title: '用户问题',
+      title: '玩家的问题',
       dataIndex: 'user_query',
       key: 'user_query',
-      ellipsis: true,
+      render: (query, record) => <button type="button" className="ticket-link" onClick={() => openSession(record)}>
+        <span className="ticket-title">{query || '（没有文字内容）'}</span>
+        <span className="ticket-id code">{record.session_id}</span>
+      </button>,
     },
+    { title: '转人工原因', dataIndex: 'interrupt_reason', key: 'interrupt_reason', ellipsis: true, render: (v) => v || '—' },
+    { title: '助手已做的处理', dataIndex: 'agent_response', key: 'agent_response', ellipsis: true, render: (v) => <span className="cell-muted">{v || '—'}</span> },
+    { title: '风险', dataIndex: 'risk_level', key: 'risk_level', width: 96, render: riskChip },
+    { title: '已等待', dataIndex: 'wait_time_seconds', key: 'wait_time_seconds', width: 96, align: 'right', render: (sec) => <span className="num">{fmtSecs(sec ?? 0)}</span> },
     {
-      title: 'Agent 摘要',
-      dataIndex: 'agent_response',
-      key: 'agent_response',
-      ellipsis: true,
-    },
-    {
-      title: '触发原因',
-      dataIndex: 'interrupt_reason',
-      key: 'interrupt_reason',
-      ellipsis: true,
-    },
-    {
-      title: '风险',
-      dataIndex: 'risk_level',
-      key: 'risk_level',
-      width: 80,
-      render: (level) => (
-        <Tag color={RISK_COLOR[level] || 'default'}>{level || '—'}</Tag>
-      ),
-    },
-    {
-      title: '等待',
-      dataIndex: 'wait_time_seconds',
-      key: 'wait_time_seconds',
-      width: 80,
-      render: (s) => `${s ?? 0}s`,
-    },
-    {
-      title: '操作',
+      title: <span className="sr-only">操作</span>,
       key: 'action',
-      width: 110,
-      render: (_, record) => (
-        <Button type="primary" size="small" className="enter-btn" onClick={() => openSession(record)}>
-          进入会话
-        </Button>
-      ),
+      width: 96,
+      align: 'right',
+      render: (_, record) => <button type="button" className="btn btn-sm btn-primary enter-btn" onClick={() => openSession(record)}>接待</button>,
     },
   ]
 
   return (
     <>
       <header className="admin-topbar">
-        <h1>待接待会话</h1>
+        <div>
+          <h1>待接待会话</h1>
+          <p className="admin-topbar-meta">玩家确认转人工后进入这里，列表每 5 秒自动刷新。</p>
+        </div>
         <div className="admin-topbar-actions">
-          <span className="admin-topbar-meta">每 5 秒自动刷新</span>
-          <Button size="small" onClick={() => navigate('/accounts')}>
-            退出
-          </Button>
+          <button type="button" className="btn btn-sm" onClick={() => navigate('/accounts')}>退出</button>
         </div>
       </header>
 
       <div className="admin-content">
-          <div className="stats-row">
-            <div className="stat-card">
-              <div className="stat-icon pending">📋</div>
-              <div className="stat-info">
-                <div className="stat-value">{items.length}</div>
-                <div className="stat-label">待接待</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon waiting">⏱️</div>
-              <div className="stat-info">
-                <div className="stat-value">{avgWait}s</div>
-                <div className="stat-label">平均等待</div>
-              </div>
-            </div>
-            <div className="stat-card">
-              <div className="stat-icon risk">⚠️</div>
-              <div className="stat-info">
-                <div className="stat-value">{highRiskCount}</div>
-                <div className="stat-label">高风险</div>
-              </div>
-            </div>
-          </div>
+        <dl className="stat-strip">
+          <div><dt>待接待</dt><dd className="stat-value num">{items.length}</dd></div>
+          <div><dt>平均等待</dt><dd className="stat-value num">{fmtSecs(avgWait)}</dd></div>
+          <div><dt>高风险</dt><dd className={`stat-value num${highRiskCount ? ' is-alert' : ''}`}>{highRiskCount}</dd></div>
+        </dl>
 
-          <div className="table-card">
-            <div className="table-card-header">
-              <h3>会话队列</h3>
-              <Typography.Text type="secondary">共 {items.length} 条</Typography.Text>
-            </div>
-            <Spin spinning={loading}>
-              {items.length === 0 && !loading ? (
-                <Empty description="暂无待接待会话，喝杯咖啡等等 ☕" />
-              ) : (
-                <Table
-                  rowKey="session_id"
-                  columns={columns}
-                  dataSource={items}
-                  pagination={false}
-                />
-              )}
-            </Spin>
-          </div>
-        </div>
+        <section className="table-card" aria-label="会话队列">
+          <Spin spinning={loading}>
+            {items.length === 0 && !loading ? (
+              <div className="tickets-empty">
+                <h2>现在没有等待接待的玩家</h2>
+                <p>在玩家端让助手转接人工客服（例如账号 10002 的封禁申诉），会话会出现在这里。</p>
+                <button type="button" className="btn" onClick={() => navigate('/accounts')}>去玩家端发起</button>
+              </div>
+            ) : (
+              <Table rowKey="session_id" columns={columns} dataSource={items} pagination={false} scroll={{ x: 900 }} />
+            )}
+          </Spin>
+        </section>
+      </div>
 
       <Drawer
         className="session-drawer"
-        title={currentTask ? `会话 ${currentTask.session_id}` : '会话详情'}
+        title={currentTask ? '接待会话' : '会话详情'}
         open={drawerOpen}
         onClose={closeDrawer}
         width={720}
         destroyOnHidden
         extra={
-          <Button
-            danger
-            onClick={endSession}
-            loading={submitting}
-            disabled={submitting || PUBLIC_READ_ONLY}
-          >
+          <button type="button" className="btn btn-sm" onClick={endSession} disabled={submitting || PUBLIC_READ_ONLY}>
             结束接待
-          </Button>
+          </button>
         }
       >
         {currentTask && (
           <div className="drawer-body">
-            <div className="task-summary">
-              <div className="task-summary-title">任务摘要</div>
-              <div className="task-summary-row">
-                <span className="task-summary-label">触发原因</span>
-                <span className="task-summary-value">
-                  {currentTask.interrupt_reason || '未知'}
-                </span>
-              </div>
-              <div className="task-summary-row">
-                <span className="task-summary-label">风险等级</span>
-                <span className="task-summary-value">
-                  <Tag color={RISK_COLOR[currentTask.risk_level] || 'default'}>
-                    {currentTask.risk_level || 'unknown'}
-                  </Tag>
-                </span>
-              </div>
-              <div className="task-summary-row">
-                <span className="task-summary-label">用户问题</span>
-                <span className="task-summary-value">{currentTask.user_query}</span>
-              </div>
+            <dl className="detail-list task-summary">
+              <dt>玩家的问题</dt><dd>{currentTask.user_query}</dd>
+              <dt>转人工原因</dt><dd>{currentTask.interrupt_reason || '未说明'}</dd>
+              <dt>风险</dt><dd>{riskChip(currentTask.risk_level)}</dd>
+              <dt>会话</dt><dd className="code">{currentTask.session_id}</dd>
+            </dl>
+
+            <div className={`idle-timers${userIdleWarning ? ' is-warning' : ''}`} key={tick} role={userIdleWarning ? 'alert' : undefined}>
+              <span>{userIdleSecs === null ? '玩家还没有发言' : <>玩家 <b className="num">{fmtSecs(userIdleSecs)}</b> 未回复</>}</span>
+              <span>{agentIdleSecs === null ? '客服还没有回复过' : <>客服 <b className="num">{fmtSecs(agentIdleSecs)}</b> 未回复</>}</span>
+              {userIdleWarning && <span className="idle-warn">玩家超过 {Math.floor(IDLE_LIMIT_SECONDS / 60)} 分钟未回复会自动结束接待</span>}
             </div>
 
-            <div className="idle-timers" key={tick}>
-              <span className={userIdleWarning ? 'idle-warn' : ''}>
-                👤 用户 {fmtSecs(userIdleSecs)} 未回复
-                {userIdleWarning && `（超 ${Math.floor(IDLE_LIMIT_SECONDS / 60)} 分钟将自动结束）`}
-              </span>
-              <span>🧑‍💼 客服 {fmtSecs(agentIdleSecs)} 未回复</span>
-            </div>
-
-            {userIdleWarning && (
-              <Alert
-                type="warning"
-                message={`用户已 ${fmtSecs(userIdleSecs)} 未回复，即将自动结束接待`}
-                showIcon
-              />
-            )}
-
-            <span className="chat-section-label">对话记录 · 自动刷新</span>
+            <h3 className="chat-section-label">对话记录</h3>
             <Spin spinning={historyLoading}>
-              <div className="chat-history">
+              <div className="chat-history" role="log" aria-live="polite">
                 {history.length === 0 && !historyLoading ? (
-                  <Empty
-                    description="暂无对话记录"
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                  />
+                  <p className="cell-muted">还没有对话记录。</p>
                 ) : (
                   history.map((msg, idx) => {
                     const isUser = msg.role === 'user'
                     const isHumanAgent = msg.role === 'human_agent'
-                    const isAi = !isUser && !isHumanAgent
-                    const senderLabel = isUser ? '玩家' : isHumanAgent ? '人工客服' : 'AI 客服'
-                    const avatar = isUser ? '👤' : isHumanAgent ? '🧑‍💼' : '🤖'
+                    const senderLabel = isUser ? '玩家' : isHumanAgent ? '人工客服' : '客服助手'
                     return (
-                      <div
-                        key={`${msg.timestamp}-${idx}`}
-                        className={`chat-bubble-row ${isUser ? 'user' : 'agent'}`}
-                      >
-                        <div className={`chat-avatar ${isAi ? 'ai' : ''}`}>{avatar}</div>
-                        <div className={`chat-bubble ${isAi ? 'ai-agent' : ''}`}>
-                          <span className="bubble-sender">{senderLabel}</span>
-                          {msg.content}
-                        </div>
+                      <div key={`${msg.timestamp}-${idx}`} className={`chat-bubble-row ${isUser ? 'user' : isHumanAgent ? 'agent human' : 'agent ai'}`}>
+                        <span className="bubble-sender">{senderLabel}</span>
+                        <div className="chat-bubble">{msg.content}</div>
                       </div>
                     )
                   })
@@ -425,11 +328,13 @@ function AdminPage() {
             </Spin>
 
             <div className="reply-area">
+              <label htmlFor="agent-reply" className="sr-only">回复玩家</label>
               <Input.TextArea
+                id="agent-reply"
                 disabled={PUBLIC_READ_ONLY}
-                rows={3}
+                autoSize={{ minRows: 3, maxRows: 6 }}
                 value={reply}
-                placeholder={PUBLIC_READ_ONLY ? '公开演示仅展示会话；请在本机客服工作台回复玩家。' : '输入回复，Enter 发送（Shift+Enter 换行）'}
+                placeholder={PUBLIC_READ_ONLY ? '公开演示仅展示会话；请在本机客服工作台回复玩家。' : '回复玩家，Enter 发送，Shift + Enter 换行'}
                 onChange={(e) => setReply(e.target.value)}
                 onPressEnter={(e) => {
                   if (!e.shiftKey) {
@@ -439,14 +344,10 @@ function AdminPage() {
                 }}
               />
               <div className="reply-actions">
-                <Button
-                  type="primary"
-                  onClick={sendMessage}
-                  loading={submitting}
-                  disabled={submitting || PUBLIC_READ_ONLY}
-                >
-                  发送
-                </Button>
+                <span className="cell-muted">结束接待时，输入框里的内容会作为最后一条回复发出。</span>
+                <button type="button" className="btn btn-primary" onClick={sendMessage} disabled={submitting || PUBLIC_READ_ONLY || !reply.trim()}>
+                  {submitting ? '正在发送…' : '发送'}
+                </button>
               </div>
             </div>
           </div>

@@ -1,7 +1,6 @@
-import { demoFetch } from './access'
 import { createContext, useCallback, useContext, useMemo, useState, useEffect } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
-import { API_BASE } from './config'
+import { loadDemoPlayers } from './demoPlayers'
 import {
   clearSession,
   getStoredPlayer,
@@ -17,9 +16,20 @@ export function AuthProvider({ children }) {
   )
 
   useEffect(() => {
+    const reset = (event) => {
+      if (event.key !== 'gsa_demo_epoch') return
+      clearSession()
+      sessionStorage.setItem('gsa_demo_epoch', event.newValue || '')
+      setPlayer(null)
+    }
+    window.addEventListener('storage', reset)
+    return () => window.removeEventListener('storage', reset)
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     if (!getStoredToken()) return undefined
-    demoFetch(`${API_BASE}/demo/players`).then((r) => r.ok ? r.json() : null).then((players) => {
+    loadDemoPlayers().then((players) => {
       if (cancelled || !players) return
       const stored = getStoredPlayer()
       const fresh = players.find((p) => p.uid === stored?.uid)

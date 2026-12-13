@@ -1,23 +1,24 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
 import { AuthProvider, RequireAuth } from './auth'
-import PortfolioPage from './pages/PortfolioPage'
 import AccessGate from './AccessGate'
 import PlayerLayout from './layout/PlayerLayout'
-import AdminLayout from './layout/AdminLayout'
-import TicketsPage from './pages/TicketsPage'
 import AccountsPage from './pages/AccountsPage'
-import AdminPage from './pages/AdminPage'
-import AdminTickets from './pages/AdminTickets'
-import RouteMotion from './RouteMotion'
+
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
+const AdminLayout = lazy(() => import('./layout/AdminLayout'))
+const TicketsPage = lazy(() => import('./pages/TicketsPage'))
+const AdminPage = lazy(() => import('./pages/AdminPage'))
+const AdminTickets = lazy(() => import('./pages/AdminTickets'))
+const UIProvider = lazy(() => import('./UIProvider'))
 
 function App() {
   return (
     <AccessGate><AuthProvider>
       <BrowserRouter>
-        <RouteMotion />
-        <Routes>
+        <Suspense fallback={<div role="status" className="route-loading">正在打开页面…</div>}><Routes>
           <Route path="/" element={<PortfolioPage />} />
-          <Route path="/admin" element={<AdminLayout />}>
+          <Route path="/admin" element={<UIProvider><AdminLayout /></UIProvider>}>
             <Route index element={<AdminPage />} />
             <Route path="tickets" element={<AdminTickets />} />
           </Route>
@@ -28,12 +29,12 @@ function App() {
               path="/tickets"
               element={
                 <RequireAuth>
-                  <TicketsPage />
+                  <UIProvider><TicketsPage /></UIProvider>
                 </RequireAuth>
               }
             />
           </Route>
-        </Routes>
+        </Routes></Suspense>
       </BrowserRouter>
     </AuthProvider></AccessGate>
   )

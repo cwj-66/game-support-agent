@@ -1,12 +1,14 @@
 import { demoFetch } from '../access'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Button, Card, Empty, Segmented, Spin, message } from 'antd'
 import { API_BASE } from '../config'
+import { loadDemoPlayers } from '../demoPlayers'
+import { warmConversation } from '../conversationLoader'
 import { useAuth } from '../auth'
+import { DEMO_SCENARIOS } from '../demoScenarios'
+import Glass from '../components/Glass'
 import {
   STATUS_FILTERS,
-  formatLastLogin,
   scenarioOf,
   statusTag,
 } from '../PlayerProfile'
@@ -19,14 +21,19 @@ function AccountsPage() {
   const [players, setPlayers] = useState([])
   const [loading, setLoading] = useState(true)
   const [loggingUid, setLoggingUid] = useState('')
+  const [loginElapsed, setLoginElapsed] = useState(0)
+  const [notice, setNotice] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
+  useEffect(() => {
+    setLoginElapsed(0)
+    if (!loggingUid) return undefined
+    const timer = setInterval(() => setLoginElapsed(value => value + 1), 1000)
+    return () => clearInterval(timer)
+  }, [loggingUid])
 
   useEffect(() => {
     if (!location.state?.needAccount) return
-    message.warning({
-      content: '请先选择一个测试账号',
-      key: 'need-account',
-    })
+    setNotice('请先选择一个测试账号')
     navigate('.', { replace: true, state: { from: location.state.from } })
   }, [location.state, navigate])
 
@@ -35,19 +42,10 @@ function AccountsPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const res = await demoFetch(`${API_BASE}/demo/players`)
-        if (!res.ok) {
-          message.error(
-            res.status === 503
-              ? '账号数据库不可用，请确认 MySQL 已启动'
-              : '获取测试账号失败',
-          )
-          return
-        }
-        const data = await res.json()
+        const data = await loadDemoPlayers()
         if (!cancelled) setPlayers(Array.isArray(data) ? data : [])
-      } catch {
-        message.error('网络异常，请检查后端是否启动')
+      } catch (error) {
+        setNotice(error.message || '账号加载失败，请稍后重试')
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -64,12 +62,18 @@ function AccountsPage() {
   }, [players, statusFilter])
 
   const handleLogin = async (uid) => {
+    if (loggingUid) return
+    setNotice('')
     setLoggingUid(uid)
+    warmConversation().catch(() => {})
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 8000)
     try {
       const res = await demoFetch(`${API_BASE}/demo/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ uid }),
+        signal: controller.signal,
       })
       if (!res.ok) {
         let detail = '登录失败，请稍后重试'
@@ -79,106 +83,83 @@ function AccountsPage() {
         } catch {
           if (res.status === 500) detail = '服务端未配置 GAME_JWT_SECRET'
         }
-        message.error(detail)
+        setNotice(detail)
         return
       }
       const data = await res.json()
       login(data.token, data.player)
-      message.success(`已登录 ${data.player.nickname}（${data.player.uid}）`)
       const to = location.state?.from?.pathname || '/chat'
       navigate(to, { replace: true })
-    } catch {
-      message.error('网络异常，请检查后端是否启动')
+    } catch (error) {
+      setNotice(error.name === 'AbortError' ? '连接超时，请重新选择账号重试。' : '暂时无法连接演示，请稍后重试。')
     } finally {
+      clearTimeout(timeout)
       setLoggingUid('')
     }
   }
 
+  const enterLabel = (p, selected) => {
+    if (loggingUid === p.uid) return loginElapsed < 3 ? '正在进入…' : `正在连接，${loginElapsed} 秒`
+    return selected ? '继续对话' : '进入对话'
+  }
+
   return (
     <div className="accounts-page">
-      <div className="accounts-hero">
-        <div className="panel-eyebrow">GAME SUPPORT / INTERACTIVE DEMO</div>
-        <h2>选一个角色，开始体验。</h2>
-        <p>
-          五个账号，五种真实客服场景。选择账号后，可从左侧示例开始，体验知识问答、账号核实与工单跟进。
-        </p>
-        <Segmented
-          value={statusFilter}
-          options={STATUS_FILTERS}
-          onChange={setStatusFilter}
-        />
-      </div>
+      <section className="accounts-sheet material-sheet" aria-busy={loading}>
+        <header className="page-head">
+          <div>
+            <h1>选择一个测试账号</h1>
+            <p>五个账号各对应一种常见的客服场景。进入后可以直接点示例问题，也可以自己提问。</p>
+          </div>
+          <div className="segmented account-filters" role="group" aria-label="按账号状态筛选">
+            {STATUS_FILTERS.map(option => <button type="button" key={option.value} aria-pressed={statusFilter === option.value} onClick={() => setStatusFilter(option.value)}>{option.label}</button>)}
+          </div>
+        </header>
+        {notice && <p role="status" className="account-notice">{notice}</p>}
 
-      <Spin spinning={loading}>
-        {visible.length === 0 && !loading ? (
-          <Empty description="暂无测试账号" />
+        {loading ? (
+          <ul className="persona-grid" aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((row) => <li key={row} className="persona is-skeleton">
+              <span className="skeleton-bar" style={{ width: '40%' }} /><span className="skeleton-bar" style={{ width: '70%', height: 20 }} />
+              <span className="skeleton-bar" style={{ width: '90%' }} /><span className="skeleton-bar" style={{ width: '60%' }} />
+            </li>)}
+          </ul>
+        ) : visible.length === 0 ? (
+          <div className="tickets-empty">
+            <h2>{players.length ? '没有这个状态的账号' : '暂时没有拿到测试账号'}</h2>
+            <p>{players.length ? '换一个筛选条件看看。' : '刷新页面再试一次。'}</p>
+            {players.length ? <button type="button" className="btn" onClick={() => setStatusFilter('all')}>显示全部账号</button>
+              : <button type="button" className="btn" onClick={() => window.location.reload()}>刷新页面</button>}
+          </div>
         ) : (
-          <div className="accounts-grid">
+          <ul className="persona-grid">
             {visible.map((p) => {
               const selected = current?.uid === p.uid
+              const scenario = DEMO_SCENARIOS[p.uid]
               return (
-                <Card
-                  key={p.uid}
-                  className={`account-card${selected ? ' selected' : ''}`}
-                  size="small"
-                >
-                  <div className="account-card-head">
-                    <div>
-                      <div className="account-nickname">{p.nickname}</div>
-                      <div className="account-uid">UID {p.uid}</div>
-                    </div>
-                    {statusTag(p.status)}
-                  </div>
-                  <dl className="account-fields">
-                    <div>
-                      <dt>区服</dt>
-                      <dd>{p.server_id || '—'}</dd>
-                    </div>
-                    <div>
-                      <dt>等级</dt>
-                      <dd>Lv.{p.level ?? '—'}</dd>
-                    </div>
-                    <div>
-                      <dt>VIP</dt>
-                      <dd>VIP{p.vip_level ?? 0}</dd>
-                    </div>
-                    <div>
-                      <dt>累计充值</dt>
-                      <dd>¥{Number(p.recharge_total || 0).toFixed(0)}</dd>
-                    </div>
-                    <div className="span-2">
-                      <dt>最后登录</dt>
-                      <dd>{formatLastLogin(p.last_login)}</dd>
-                    </div>
+                <li key={p.uid} className={`persona account-card${selected ? ' is-current' : ''}`}>
+                  <div className="persona-top">{statusTag(p.status)}{selected && <span className="chip chip-accent">当前账号</span>}</div>
+                  <h2>{scenario?.title || p.nickname}</h2>
+                  <p className="persona-desc">{scenario?.description || scenarioOf(p)}</p>
+                  {scenario?.questions?.[0] && <p className="persona-try">可以问：{scenario.questions[0]}</p>}
+                  {(p.ban_reason || p.abnormal_detail) && <p className="persona-flag">{p.ban_reason ? `封禁原因：${p.ban_reason}` : `充值异常：${p.abnormal_detail}`}</p>}
+                  <dl className="persona-stats">
+                    <div><dt>等级</dt><dd className="num">Lv.{p.level ?? '—'}</dd></div>
+                    <div><dt>VIP</dt><dd className="num">{p.vip_level ?? 0}</dd></div>
+                    <div><dt>累计充值</dt><dd className="num">¥{Number(p.recharge_total || 0).toFixed(0)}</dd></div>
                   </dl>
-                  {p.ban_reason && (
-                    <div className="account-reason">
-                      <span>封禁原因</span>
-                      {p.ban_reason}
-                    </div>
-                  )}
-                  {p.abnormal_detail && (
-                    <div className="account-reason">
-                      <span>充值异常</span>
-                      {p.abnormal_detail}
-                    </div>
-                  )}
-                  <div className="account-hint">{scenarioOf(p)}</div>
-                  <Button
-                    type={selected ? 'default' : 'primary'}
-                    block
-                    loading={loggingUid === p.uid}
-                    disabled={Boolean(loggingUid) && loggingUid !== p.uid}
-                    onClick={() => handleLogin(p.uid)}
-                  >
-                    {selected ? '当前账号，重新进入' : '开始对话 ↗'}
-                  </Button>
-                </Card>
+                  <p className="persona-who"><span>{p.nickname}</span><span className="num">UID {p.uid}</span><span>{p.server_id || '—'} 区服</span></p>
+                  <Glass tone={selected ? 'accent' : 'clear'} className="persona-enter account-enter" disabled={Boolean(loggingUid)}
+                    aria-label={`${enterLabel(p, selected)}：${p.nickname}`} onClick={() => handleLogin(p.uid)} glass={{ scale: 34, elasticity: 0.12 }}>
+                    {enterLabel(p, selected)}
+                  </Glass>
+                </li>
               )
             })}
-          </div>
+          </ul>
         )}
-      </Spin>
+        <p className="accounts-foot">账号和资料都是模拟数据。你在演示中创建的工单只有你自己能看到。</p>
+      </section>
     </div>
   )
 }

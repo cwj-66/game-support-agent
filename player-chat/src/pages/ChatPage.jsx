@@ -1,14 +1,22 @@
 import { demoFetch } from '../access'
-import { useState, useRef, useEffect } from 'react'
-import { Input, Button, Card, Drawer, Spin, Tag, message } from 'antd'
-import { UserOutlined, PoweroffOutlined } from '@ant-design/icons'
+import { lazy, Suspense, useState, useRef, useEffect } from 'react'
+import Input from 'antd/es/input'
+import message from 'antd/es/message'
+import Drawer from 'antd/es/drawer'
+import { ArrowUpOutlined, ArrowDownOutlined, CustomerServiceOutlined, UserOutlined, AppstoreOutlined } from '@ant-design/icons'
 import { API_BASE } from '../config'
 import { apiFetch, newRequestId, readError } from '../api'
 import { consumeEvents } from '../sse'
 import { useAuth } from '../auth'
-import { PlayerProfileDesc, scenarioOf } from '../PlayerProfile'
 import { ExamplePanel, TracePanel } from '../components/DemoPanels'
+import ProcessRow from '../components/ProcessRow'
+import StreamingText from '../components/StreamingText'
+import Glass from '../components/Glass'
+import BrandMark from '../components/BrandMark'
+import { useGlass } from '../glass/useGlass'
+import { DEMO_SCENARIOS } from '../demoScenarios'
 import './ChatPage.css'
+const AccountProfileDrawer = lazy(() => import('../components/AccountProfileDrawer'))
 
 const POLL_INTERVAL = 3000
 // 兜底超时：服务端排队上限 60s + 执行上限 90s，之外再留余量；正常情况由服务端先给出明确结果
@@ -38,6 +46,9 @@ const traceErrorFor = (code, status) => {
   return '本轮未完成。'
 }
 
+// Event handlers stamp ids and start times with this; never called while rendering.
+const clock = () => Date.now()
+
 const newSessionId = (uid) => `${uid}_${newRequestId()}`
 
 const DEFAULT_REPLY = '很抱歉没能为您解决问题，您可以继续向我求助。'
@@ -62,13 +73,16 @@ const INITIAL_MESSAGES = [
   },
 ]
 
-// Render the model's emphasis as React text nodes, never as raw HTML.
-function ReplyText({ text }) {
-  return String(text).split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-    part.startsWith('**') && part.endsWith('**')
-      ? <strong key={index}>{part.slice(2, -2)}</strong>
-      : part,
-  )
+/** What one reply cost: the tools it called, the passages it cited and how long it took. */
+function receiptOf(data) {
+  const trace = data.metadata?.execution_trace
+  const tools = [...new Set((trace?.tools || []).filter((tool) => tool.status !== 'failed').map((tool) => tool.label))]
+  return {
+    tools,
+    sources: trace?.source_count ?? (data.sources || []).length,
+    verified: data.metadata?.knowledge_evidence?.status === 'verified',
+    ms: data.metadata?.execution_time_ms ?? null,
+  }
 }
 
 function readConversation(uid) {
@@ -77,6 +91,14 @@ function readConversation(uid) {
 }
 
 function ChatPage() {
+  const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 1100px)')
+    const update = () => setCompactLayout(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
   const { player, logout } = useAuth()
   const [saved] = useState(() => readConversation(player.uid))
   const [sessionId, setSessionId] = useState(() => saved.sessionId || newSessionId(player.uid))
@@ -84,6 +106,7 @@ function ChatPage() {
   const [input, setInput] = useState(saved.input || '')
   const [sending, setSending] = useState(false)
   const [ending, setEnding] = useState(false)
+  const [ended, setEnded] = useState(saved.ended || false)
   const [trace, setTrace] = useState(saved.trace || null)
   const [traceError, setTraceError] = useState('')
   const [startedAt, setStartedAt] = useState(0)
@@ -96,6 +119,9 @@ function ChatPage() {
   const [ticketConfirming, setTicketConfirming] = useState(false)
   const [humanConfirming, setHumanConfirming] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [liveId, setLiveId] = useState(null)
+  const [hasNew, setHasNew] = useState(false)
+  const [examplesOpen, setExamplesOpen] = useState(false)
   const [profile, setProfile] = useState(player)
   const [profileLoading, setProfileLoading] = useState(false)
 
@@ -104,6 +130,12 @@ function ChatPage() {
   // 当前等待中的"思考气泡" ID，轮询到回复后用来替换
   const loadingMsgIdRef = useRef(null)
   const listEndRef = useRef(null)
+  const threadRef = useRef(null)
+  const threadInnerRef = useRef(null)
+  const pinnedRef = useRef(true)
+  const quietResizeRef = useRef(false)
+  const composerRef = useRef(null)
+  const inputRef = useRef(null)
   const controllerRef = useRef(null)
   // 上一次未完成的提交：玩家原样重发时沿用同一个请求 ID，服务端若已完成会直接返回原结果
   const lastFailedRef = useRef(null)
@@ -113,11 +145,11 @@ function ChatPage() {
   useEffect(() => {
     try {
       sessionStorage.setItem(`demo-chat:${player.uid}`, JSON.stringify({
-        sessionId, messages, input, trace, humanMode, ticketOffer, humanOffer,
+        sessionId, messages, input, trace, humanMode, ended, ticketOffer, humanOffer,
         seenHistoryCount: seenHistoryCountRef.current,
       }))
     } catch { /* Conversation remains usable if browser storage is unavailable. */ }
-  }, [player.uid, sessionId, messages, input, trace, humanMode, ticketOffer, humanOffer])
+  }, [player.uid, sessionId, messages, input, trace, humanMode, ended, ticketOffer, humanOffer])
 
   /** 进入人工模式前，先拉一次当前历史作为基线，再设 humanMode */
   const enterHumanMode = async () => {
@@ -190,6 +222,8 @@ function ChatPage() {
           if (cancelled) return
           if (replyData.human_active === false) {
             setHumanMode(false)
+            setEnded(true)
+            setTicketOffer(null); setHumanOffer(null)
             if (loadingMsgIdRef.current) {
               setMessages((prev) =>
                 prev.filter((m) => !(m.id === loadingMsgIdRef.current && m.loading)),
@@ -208,9 +242,39 @@ function ChatPage() {
     return () => { cancelled = true; clearInterval(timer) }
   }, [humanMode, sessionId])
 
+  // Follow new content only while the reader sits at the bottom; otherwise offer a jump back.
   useEffect(() => {
-    listEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    const thread = threadRef.current
+    const inner = threadInnerRef.current
+    if (!thread || !inner) return undefined
+    const observer = new ResizeObserver(() => {
+      // Opening a reply's details is the reader's own action, not new content: leave the view where it is.
+      if (quietResizeRef.current) { quietResizeRef.current = false; return }
+      if (pinnedRef.current) thread.scrollTop = thread.scrollHeight
+      else setHasNew(true)
+    })
+    observer.observe(inner)
+    return () => observer.disconnect()
+  }, [])
+
+  const onThreadScroll = () => {
+    const thread = threadRef.current
+    if (!thread) return
+    const pinned = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 72
+    pinnedRef.current = pinned
+    if (pinned) setHasNew(false)
+  }
+
+  const onThreadClick = (event) => {
+    if (event.target.closest('.process-toggle, summary')) { pinnedRef.current = false; quietResizeRef.current = true }
+  }
+
+  const jumpToLatest = () => {
+    const thread = threadRef.current
+    pinnedRef.current = true
+    setHasNew(false)
+    thread?.scrollTo({ top: thread.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }
 
   useEffect(() => {
     if (!profileOpen || !player?.uid) return undefined
@@ -247,16 +311,18 @@ function ChatPage() {
     )
   }
 
-  const handleSend = async () => {
-    const text = input.trim()
-    if (!text || sending) return
+  const handleSend = async (override) => {
+    const fromSuggestion = typeof override === 'string'
+    const text = (fromSuggestion ? override : input).trim()
+    if (!text || sending || ending || ended) return
+    pinnedRef.current = true
 
     const requestId = lastFailedRef.current?.text === text && lastFailedRef.current.sessionId === sessionId
       ? lastFailedRef.current.requestId
       : newRequestId()
     lastFailedRef.current = null
-    const userMsg = { id: Date.now(), role: 'user', content: text }
-    const thinkingId = Date.now() + 1
+    const userMsg = { id: clock(), role: 'user', content: text }
+    const thinkingId = clock() + 1
     const waitingText = humanMode ? '等待客服回复...' : '正在提交...'
     const thinkingMsg = {
       id: thinkingId,
@@ -267,11 +333,12 @@ function ChatPage() {
     }
 
     setMessages((prev) => [...prev, userMsg, thinkingMsg])
-    setInput('')
+    if (!fromSuggestion) setInput('')
+    setLiveId(thinkingId)
     setSending(true)
     setPhase('connecting')
     setQueuePosition(null)
-    setStartedAt(Date.now())
+    setStartedAt(clock())
     setTrace(null)
     setTraceError('')
     const controller = new AbortController()
@@ -344,7 +411,7 @@ function ChatPage() {
         } else if (event.type === 'done') data = event
       })
       if (!data) throw new Error('未收到完整回复')
-      setTrace(data.metadata || null)
+      setTrace({ ...data.metadata, sources: data.sources || [] })
 
       if (data.status === 'human_chat' || humanMode) {
         loadingMsgIdRef.current = thinkingId
@@ -358,6 +425,9 @@ function ChatPage() {
 
       setHumanMode(false)
       updateAgentMsg(thinkingId, resolveDisplayReply(data), false, false)
+      const receipt = receiptOf(data)
+      const turnTrace = { ...data.metadata, sources: data.sources || [] }
+      setMessages((prev) => prev.map((msg) => (msg.id === thinkingId ? { ...msg, receipt, trace: turnTrace } : msg)))
 
       if (data.ticket_offer) {
         setTicketOffer(data.ticket_offer)
@@ -387,6 +457,7 @@ function ChatPage() {
       clearTimeout(timeoutId)
       if (controllerRef.current === controller) controllerRef.current = null
       setSending(false)
+      setLiveId(null)
       setPhase('idle')
       setQueuePosition(null)
     }
@@ -396,7 +467,7 @@ function ChatPage() {
   const stopSending = () => controllerRef.current?.abort()
 
   const endConversation = async () => {
-    if (ending || ticketConfirming || humanConfirming) return
+    if (ending || ended || ticketConfirming || humanConfirming) return
     setEnding(true)
     controllerRef.current?.abort()
     try {
@@ -406,13 +477,21 @@ function ChatPage() {
       })
       if (!response.ok) throw new Error((await readError(response, getHttpErrorMessage(response.status))).message)
       lastFailedRef.current = null
-      setSessionId(newSessionId(player.uid))
-      setMessages(INITIAL_MESSAGES); setInput(''); setTrace(null); setTraceError('')
-      setStartedAt(0); setHumanMode(false); setTicketOffer(null); setHumanOffer(null)
-      seenHistoryCountRef.current = 0; loadingMsgIdRef.current = null
-      message.success('已结束上一段对话，新的对话已开启。工单继续保留。')
+      setEnded(true); setInput(''); setHumanMode(false); setTicketOffer(null); setHumanOffer(null)
+      setMessages((previous) => previous.filter((item) => !item.loading))
+      loadingMsgIdRef.current = null
+      message.success('对话已结束，聊天记录和工单继续保留。')
     } catch (error) { message.error(error.message || '结束对话失败，请重试。') }
     finally { setEnding(false) }
+  }
+
+  const startConversation = () => {
+    if (sending || ending || ticketConfirming || humanConfirming) return
+    lastFailedRef.current = null
+    setSessionId(newSessionId(player.uid))
+    setMessages(INITIAL_MESSAGES); setInput(''); setTrace(null); setTraceError('')
+    setStartedAt(0); setHumanMode(false); setEnded(false); setTicketOffer(null); setHumanOffer(null)
+    seenHistoryCountRef.current = 0; loadingMsgIdRef.current = null
   }
 
   // 同一个确认卡片的重试沿用同一请求 ID，服务端据此返回首次结果，不会重复建单或重复转人工
@@ -451,9 +530,11 @@ function ChatPage() {
       if (data.status !== 'failed') setTicketOffer(null)
 
       const resultMsg = confirmed
-        ? data.status === 'created'
-          ? `✅ 工单已创建！工单号：${data.ticket_id}，预计处理时间：${data.estimated_response || '3-5个工作日'}`
-          : '工单创建失败，可再次点击「是」重试'
+        ? data.status === 'existing'
+          ? data.message || `已有工单 ${data.ticket_id}，已为您加急，无需重复创建。`
+          : data.status === 'created'
+          ? `工单已创建，工单号 ${data.ticket_id}，预计 ${data.estimated_response || '3-5个工作日'}内处理。可以在「我的工单」查看进度。`
+          : '工单创建失败，可以再点一次「创建工单」重试。'
         : '好的，已取消工单创建。如需帮助随时告知。'
 
       setMessages((prev) => [
@@ -528,170 +609,161 @@ function ChatPage() {
     }
   }
 
-  const getAvatar = (msg) => {
-    if (msg.role === 'user') return '我'
-    if (msg.isHuman) return '人工'
-    return '✳'
+
+
+  // Examples land in the input with focus, so Enter sends them and the player can still edit first.
+  const applyExample = (text) => {
+    setInput(text)
+    setExamplesOpen(false)
+    inputRef.current?.focus({ preventScroll: true })
   }
 
-  const getSenderLabel = (msg) => {
-    if (msg.role === 'user') return '我'
-    if (msg.isHuman) return '人工客服'
-    return 'AI 助手'
+  useGlass(composerRef, { scale: 22, aberration: 1.2, blur: 3, elasticity: 0 })
+
+  const scenario = DEMO_SCENARIOS[player.uid] || DEMO_SCENARIOS['10001']
+  const suggestions = [...scenario.questions, '我上次那个问题解决没有？'].slice(0, 4)
+  const fresh = messages.length === 1 && messages[0].id === INITIAL_MESSAGES[0].id && !ended
+  const busyConfirming = ticketConfirming || humanConfirming
+  const canType = !ended && !ending
+  const showStrip = compactLayout && !fresh && !sending && !ended && !input
+  const composerHint = ended
+    ? '对话已结束，开始新对话后可以继续咨询。'
+    : humanMode ? '人工客服接待中，消息会直接发给客服。' : 'Enter 发送，Shift + Enter 换行'
+  const waitingOf = (msg) => String(msg.content || '').replace(/[.。…]+$/, '')
+
+  const renderMessage = (msg, index) => {
+    const prev = messages[index - 1]
+    if (msg.role === 'user') {
+      return <div key={msg.id} className="msg msg-user message-item user"><div className="msg-bubble">{msg.content}</div></div>
+    }
+    const human = msg.isHuman
+    const firstOfRun = !prev || prev.role === 'user' || Boolean(prev.isHuman) !== Boolean(human)
+    const live = msg.id === liveId
+    return (
+      <div key={msg.id} className={`msg msg-${human ? 'human' : 'agent'} message-item agent${firstOfRun ? ' is-first' : ''}`} aria-busy={live || undefined}>
+        <span className="msg-avatar" aria-hidden="true">{firstOfRun && (human ? <CustomerServiceOutlined /> : <BrandMark size={16} />)}</span>
+        <div className="msg-main">
+          {firstOfRun && <span className="msg-who">{human ? '人工客服' : '客服助手'}</span>}
+          {!human && (live || msg.trace || msg.receipt) && (
+            <ProcessRow live={live} trace={live ? trace : msg.trace} receipt={msg.receipt} waiting={waitingOf(msg)} />
+          )}
+          {msg.loading ? (
+            human && <div className="msg-text is-waiting"><span className="typing" aria-hidden="true"><i /><i /><i /></span>{waitingOf(msg)}</div>
+          ) : (
+            <div className="msg-text"><StreamingText text={String(msg.content)} live={live} /></div>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className="chat-page">
-      <ExamplePanel uid={player.uid} onUse={setInput} />
-      <Card
-        className="chat-card"
-        title={
-          <span>
-            游戏客服助手
-            {player?.nickname && (
-              <span className="chat-player-label">
-                {player.nickname} · {player.uid}
-              </span>
-            )}
-            {humanMode && (
-              <Tag color="orange" className="chat-status-tag">
-                人工客服接待中
-              </Tag>
-            )}
-          </span>
-        }
-        extra={
-          <div className="chat-header-actions">
-            <Button className="profile-button" icon={<UserOutlined aria-hidden="true" />} size="small" onClick={() => setProfileOpen(true)}>查看账号</Button>
-            <Button className="end-conversation-button" icon={<PoweroffOutlined aria-hidden="true" />} size="small" onClick={endConversation} loading={ending}
-              disabled={ticketConfirming || humanConfirming}>结束对话</Button>
+      <div className="chat-examples" id="chat-examples">
+        <ExamplePanel uid={player.uid} onUse={applyExample} />
+      </div>
+
+      <section className="convo material-sheet chat-card" id="chat-conversation" aria-label="与客服的对话">
+        <header className="convo-head">
+          <div className="convo-agent">
+            <span className={`agent-avatar${humanMode ? ' is-human' : ''}`} aria-hidden="true">{humanMode ? <CustomerServiceOutlined /> : <BrandMark size={20} />}</span>
+            <div>
+              <h1>{humanMode ? '人工客服' : '客服助手'}</h1>
+              <p className="convo-state" role="status">
+                {ended ? '本次对话已结束' : humanMode ? '人工客服已接入，助手暂停自动回复' : '由 AI 接待，需要时可以转人工客服'}
+              </p>
+            </div>
           </div>
-        }
-      >
-        <div className="message-list">
-          {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`message-item ${msg.role === 'user' ? 'user' : 'agent'}`}
-            >
-              <div
-                className={`message-avatar ${msg.isHuman ? 'human' : ''}`}
-              >
-                {getAvatar(msg)}
+          <div className="convo-actions">
+            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setProfileOpen(true)}><UserOutlined aria-hidden="true" />账号资料</button>
+            {ended
+              ? <button type="button" className="btn btn-sm btn-primary" onClick={startConversation} disabled={sending || ending}>开始新对话</button>
+              : <button type="button" className="btn btn-quiet btn-sm" onClick={endConversation} disabled={ending || busyConfirming}>{ending ? '正在结束…' : '结束对话'}</button>}
+          </div>
+        </header>
+
+        <div className="thread message-list" ref={threadRef} onScroll={onThreadScroll} onClickCapture={onThreadClick} role="log" aria-live="polite" aria-relevant="additions">
+          <div className="thread-inner" ref={threadInnerRef}>
+            {fresh ? (
+              <div className="welcome">
+                <span className="welcome-mark" aria-hidden="true"><BrandMark size={30} /></span>
+                <h2>你好，{player.nickname}</h2>
+                <p>{messages[0].content}</p>
+                <div className="welcome-grid">
+                  {suggestions.map((q) => (
+                    <button type="button" key={q} className="welcome-card example-question" onClick={() => handleSend(q)}>
+                      <span>{q}</span><ArrowUpOutlined aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
+                <p className="welcome-note">这个账号的场景：{scenario.title}，{scenario.description}</p>
               </div>
-              <div className="message-bubble-wrap">
-                <span className="message-sender">{getSenderLabel(msg)}</span>
-                <div
-                  className={`message-bubble ${msg.isHuman ? 'human-agent' : ''}`}
-                >
-                  {msg.loading ? (
-                    <span className="thinking">
-                      <Spin size="small" />
-                      {msg.content}
-                    </span>
-                  ) : (
-                    <ReplyText text={msg.content} />
-                  )}
+            ) : messages.map(renderMessage)}
+
+            {humanOffer && (
+              <div className="offer" role="group" aria-label="是否转接人工客服">
+                <p className="offer-title">{humanOffer.display_text || '要转接人工客服吗？'}</p>
+                <p className="offer-note">确认后由人工客服接手，助手不再自动回复。</p>
+                <div className="offer-actions">
+                  <Glass tone="accent" disabled={humanConfirming} onClick={() => handleHumanConfirm(true)}>{humanConfirming ? '正在转接…' : '转接人工'}</Glass>
+                  <button type="button" className="btn" disabled={humanConfirming} onClick={() => handleHumanConfirm(false)}>暂不需要</button>
                 </div>
               </div>
-            </div>
-          ))}
-          {humanOffer && (
-            <div className="message-item agent">
-              <div className="message-avatar">🤖</div>
-              <div className="message-bubble-wrap">
-                <span className="message-sender">AI 助手</span>
-                <div className="message-bubble ticket-offer">
-                  <div style={{ marginBottom: 8 }}>
-                    <strong>{humanOffer.display_text || '是否为你转人工？'}</strong>
-                  </div>
-                  <div className="offer-actions">
-                    <Button
-                      type="primary"
-                      size="small"
-                      loading={humanConfirming}
-                      onClick={() => handleHumanConfirm(true)}
-                    >
-                      是
-                    </Button>
-                    <Button
-                      size="small"
-                      disabled={humanConfirming}
-                      onClick={() => handleHumanConfirm(false)}
-                    >
-                      否
-                    </Button>
-                  </div>
+            )}
+            {ticketOffer && (
+              <div className="offer" role="group" aria-label="是否创建工单">
+                <p className="offer-title">{ticketOffer.display_text || '要为这个问题创建工单吗？'}</p>
+                <p className="offer-note">确认后用这段对话生成工单，进度可以在「我的工单」查看。</p>
+                <div className="offer-actions">
+                  <Glass tone="accent" disabled={ticketConfirming} onClick={() => handleTicketConfirm(true)}>{ticketConfirming ? '正在创建…' : '创建工单'}</Glass>
+                  <button type="button" className="btn" disabled={ticketConfirming} onClick={() => handleTicketConfirm(false)}>暂不需要</button>
                 </div>
               </div>
-            </div>
-          )}
-          {ticketOffer && (
-            <div className="message-item agent">
-              <div className="message-avatar">🤖</div>
-              <div className="message-bubble-wrap">
-                <span className="message-sender">AI 助手</span>
-                <div className="message-bubble ticket-offer">
-                  <div style={{ marginBottom: 8 }}>
-                    <strong>{ticketOffer.display_text || '是否为您生成工单？'}</strong>
-                  </div>
-                  <div className="offer-actions">
-                    <Button
-                      type="primary"
-                      size="small"
-                      loading={ticketConfirming}
-                      onClick={() => handleTicketConfirm(true)}
-                    >
-                      是
-                    </Button>
-                    <Button
-                      size="small"
-                      disabled={ticketConfirming}
-                      onClick={() => handleTicketConfirm(false)}
-                    >
-                      否
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-          <div ref={listEndRef} />
+            )}
+            <div ref={listEndRef} />
+          </div>
         </div>
 
-        <div className="input-area">
-          <Input.TextArea
-            autoSize={{ minRows: 1, maxRows: 4 }}
-            value={input}
-            placeholder={
-              humanMode ? '继续向人工客服描述问题...' : '请输入问题，按 Enter 发送'
-            }
-            onChange={(e) => setInput(e.target.value)}
-            onPressEnter={(e) => { if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend() } }}
-          />
-          {sending ? (
-            <Button danger onClick={stopSending} disabled={ending}>停止</Button>
-          ) : (
-            <Button type="primary" onClick={handleSend} disabled={ending}>发送</Button>
+        <div className="composer-dock">
+          {hasNew && <Glass className="jump-latest" onClick={jumpToLatest} glass={{ scale: 30, elasticity: 0.1 }}><ArrowDownOutlined aria-hidden="true" />新消息</Glass>}
+          {showStrip && (
+            <div className="suggest-strip" aria-label="示例问题">
+              {suggestions.map((q) => <button type="button" key={q} className="suggest-chip" onClick={() => applyExample(q)}>{q}</button>)}
+              <button type="button" className="suggest-chip is-more" onClick={() => setExamplesOpen(true)}><AppstoreOutlined aria-hidden="true" />全部示例</button>
+            </div>
           )}
+          <div className={`composer lg lg--clear${canType ? '' : ' is-disabled'}`} ref={composerRef}>
+            <span className="lg__warp" aria-hidden="true" />
+            <label htmlFor="chat-input" className="sr-only">输入问题</label>
+            <Input.TextArea
+              id="chat-input"
+              ref={inputRef}
+              variant="borderless"
+              autoSize={{ minRows: 1, maxRows: 5 }}
+              value={input}
+              disabled={!canType}
+              placeholder={ended ? '对话已结束' : humanMode ? '继续向人工客服描述问题' : '描述你遇到的问题'}
+              onChange={(e) => setInput(e.target.value)}
+              onPressEnter={(e) => { if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend() } }}
+            />
+            {sending
+              ? <Glass className="composer-send is-stop" onClick={stopSending} disabled={ending} aria-label="停止回复" glass={{ scale: 36, elasticity: 0.2 }}><span className="stop-glyph" aria-hidden="true" /></Glass>
+              : <Glass tone="accent" className="composer-send" onClick={() => handleSend()} disabled={!canType || !input.trim()} aria-label="发送" glass={{ scale: 36, elasticity: 0.2 }}><ArrowUpOutlined aria-hidden="true" /></Glass>}
+            <span className="lg__rim" aria-hidden="true" />
+          </div>
+          <p className="composer-hint">{composerHint}</p>
         </div>
-      </Card>
-      <TracePanel trace={trace} sending={sending} phase={phase} queuePosition={queuePosition}
-        startedAt={startedAt} error={traceError} humanMode={humanMode} />
-      <Drawer
-        title="当前账号"
-        placement="right"
-        width={360}
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-      >
-        <Spin spinning={profileLoading}>
-          <PlayerProfileDesc player={profile || player} />
-          {(profile || player) && (
-            <p className="chat-profile-hint">{scenarioOf(profile || player)}</p>
-          )}
-        </Spin>
-      </Drawer>
+      </section>
+
+      <div id="chat-execution" className="chat-trace">
+        <TracePanel trace={trace} sending={sending} phase={phase} queuePosition={queuePosition}
+          startedAt={startedAt} error={traceError} humanMode={humanMode} />
+      </div>
+
+      {compactLayout && <Drawer title="示例问题" placement="bottom" height="72dvh" open={examplesOpen} onClose={() => setExamplesOpen(false)} className="examples-sheet">
+        <ExamplePanel uid={player.uid} onUse={applyExample} />
+      </Drawer>}
+      {profileOpen && <Suspense fallback={<div role="status" className="player-notice">正在打开账号资料…</div>}><AccountProfileDrawer player={profile || player} loading={profileLoading} onClose={() => setProfileOpen(false)} /></Suspense>}
     </div>
   )
 }

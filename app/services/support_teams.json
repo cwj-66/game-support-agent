@@ -1,0 +1,8 @@
+[
+  {"id":"account_security","name":"账号安全客服","agent_id":"support_security_01","description":"账号被盗、登录异常、密码找回、手机邮箱换绑、实名及账号归属核验；不负责封禁处罚申诉。"},
+  {"id":"ban_appeal","name":"封禁申诉客服","agent_id":"support_appeal_01","description":"封号、禁言、反作弊处罚异议和解封申请；不裁定处罚对错、不承诺解封。"},
+  {"id":"payment","name":"充值支付客服","agent_id":"support_payment_01","description":"充值未到账、重复扣费、退款、支付订单和账单问题。"},
+  {"id":"technical","name":"技术故障客服","agent_id":"support_technical_01","description":"闪退、黑屏、安装更新、网络连接故障、游戏缺陷和可复现的功能异常。"},
+  {"id":"gameplay","name":"玩法与活动客服","agent_id":"support_gameplay_01","description":"任务、活动资格与奖励、道具获取、玩法规则咨询；涉及实际支付扣款优先支付客服，明确客户端故障归技术客服。"},
+  {"id":"general","name":"综合服务客服","agent_id":"support_general_01","description":"服务投诉、建议、非技术体验反馈，以及没有更明确专属职责的咨询；描述过少或多个独立诉求无法确定主诉时应标记待人工确认。"}
+]

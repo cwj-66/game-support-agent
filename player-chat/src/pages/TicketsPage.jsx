@@ -1,31 +1,32 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Table,
-  Tag,
   Select,
   Drawer,
-  Descriptions,
   Spin,
-  Empty,
   message,
-  Typography,
+  Grid,
+  Pagination,
 } from 'antd'
-import { apiFetch } from '../api'
+import { apiFetch, readError } from '../api'
 import { useAuth } from '../auth'
 import {
   STATUS_OPTIONS,
-  STATUS_MAP,
-  PRIORITY_MAP,
   CATEGORY_MAP,
   formatTime,
+  statusChip,
+  priorityChip,
 } from '../ticketMeta'
 import './TicketsPage.css'
 
 function TicketsPage() {
+  const screens = Grid.useBreakpoint()
   const { player, logout } = useAuth()
   const [tickets, setTickets] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [statusFilter, setStatusFilter] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
@@ -36,6 +37,7 @@ function TicketsPage() {
 
   const fetchTickets = useCallback(async () => {
     setLoading(true)
+    setLoadError(false)
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -49,7 +51,8 @@ function TicketsPage() {
           logout()
           message.error('登录已过期，请重新选择测试账号')
         } else {
-          message.error('获取工单列表失败')
+          setLoadError(true)
+          message.error((await readError(res, '工单暂时加载失败，请稍后重试')).message)
         }
         return
       }
@@ -57,7 +60,8 @@ function TicketsPage() {
       setTickets(data.tickets || [])
       setTotal(data.total || 0)
     } catch {
-      message.error('网络异常，请检查后端是否启动')
+      setLoadError(true)
+      message.error('工单暂时无法加载，请稍后重试；若访问已过期，请重新登录作品集')
     } finally {
       setLoading(false)
     }
@@ -93,159 +97,130 @@ function TicketsPage() {
     setCurrentTicket(null)
   }
 
+  const followups = (record) => record.followup_count > 0 && <span className="chip chip-warn">已催办 {record.followup_count} 次</span>
+
   const columns = [
     {
-      title: '工单号',
-      dataIndex: 'ticket_id',
-      key: 'ticket_id',
-      width: 140,
-      ellipsis: true,
-    },
-    {
-      title: '标题',
+      title: '工单',
       dataIndex: 'title',
       key: 'title',
-      ellipsis: true,
+      render: (title, record) => <button type="button" className="ticket-link" onClick={() => openDetail(record.ticket_id)}>
+        <span className="ticket-title">{title}</span><span className="ticket-id num">{record.ticket_id}</span>
+      </button>,
     },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'status',
-      width: 100,
-      render: (status) => {
-        const info = STATUS_MAP[status] || { text: status, color: 'default' }
-        return <Tag color={info.color}>{info.text}</Tag>
-      },
-    },
+    { title: '状态', dataIndex: 'status', key: 'status', width: 110, render: statusChip },
     {
       title: '优先级',
       dataIndex: 'priority',
       key: 'priority',
-      width: 100,
-      render: (priority) => {
-        const info = PRIORITY_MAP[priority] || { text: priority, color: 'default' }
-        return <Tag color={info.color}>{info.text}</Tag>
-      },
+      width: 190,
+      render: (priority, record) => <span className="chip-row">{priorityChip(priority)}{followups(record)}</span>,
     },
-    {
-      title: '创建时间',
-      dataIndex: 'created_at',
-      key: 'created_at',
-      width: 170,
-      render: (val) => formatTime(val),
-    },
-    {
-      title: '操作',
-      key: 'action',
-      width: 80,
-      render: (_, record) => (
-        <Typography.Link onClick={() => openDetail(record.ticket_id)}>
-          详情
-        </Typography.Link>
-      ),
-    },
+    { title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: 190, render: (val) => <span className="num cell-muted">{formatTime(val)}</span> },
   ]
 
-  return (
-    <div className="tickets-page">
-      <div className="tickets-toolbar">
-        <div>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            我的工单
-          </Typography.Title>
-          <Typography.Text type="secondary">
-            {player?.nickname} · UID {player?.uid}，仅显示当前账号
-          </Typography.Text>
-        </div>
-        <Select
-          value={statusFilter}
-          options={STATUS_OPTIONS}
-          style={{ width: 140 }}
-          onChange={(val) => {
-            setStatusFilter(val)
-            setPage(1)
-          }}
-        />
-      </div>
+  const isEmpty = tickets.length === 0 && !loading
 
-      <Spin spinning={loading}>
-        {tickets.length === 0 && !loading ? (
-          <Empty
-            description="当前账号暂无工单。可在聊天中让客服帮你创建。"
-            className="tickets-empty"
-          />
-        ) : (
-          <Table
-            rowKey="ticket_id"
-            columns={columns}
-            dataSource={tickets}
-            pagination={{
-              current: page,
-              pageSize,
-              total,
-              showSizeChanger: true,
-              showTotal: (t) => `共 ${t} 条`,
-              onChange: (p, ps) => {
-                setPage(p)
-                setPageSize(ps)
-              },
+  return (
+    <div className="tickets-page material-sheet">
+      <header className="page-head">
+        <div>
+          <h1>我的工单</h1>
+          <p>{player?.nickname}，UID {player?.uid}。这里只显示这个账号提交的工单，点标题查看处理进展。</p>
+        </div>
+        <label className="tickets-filter">
+          <span className="sr-only">按状态筛选</span>
+          <Select
+            value={statusFilter}
+            options={STATUS_OPTIONS}
+            style={{ width: 140 }}
+            aria-label="按状态筛选"
+            onChange={(val) => {
+              setStatusFilter(val)
+              setPage(1)
             }}
           />
-        )}
-      </Spin>
+        </label>
+      </header>
+
+      <div className="tickets-panel">
+        <Spin spinning={loading}>
+          {loadError && !loading ? (
+            <div className="tickets-empty" role="alert">
+              <h2>工单没有加载出来</h2>
+              <p>可能是网络波动或登录已过期。重试一次；仍然不行就回到「测试账号」重新选择账号。</p>
+              <button type="button" className="btn" onClick={fetchTickets}>重新加载</button>
+            </div>
+          ) : isEmpty ? (
+            <div className="tickets-empty">
+              <h2>{statusFilter ? '没有这个状态的工单' : '这个账号还没有工单'}</h2>
+              <p>{statusFilter ? '换一个状态看看，或者清除筛选。' : '在对话里描述问题，助手判断需要人工跟进时会提议帮你创建工单。'}</p>
+              {statusFilter
+                ? <button type="button" className="btn" onClick={() => { setStatusFilter(''); setPage(1) }}>清除筛选</button>
+                : <Link to="/chat" className="btn btn-primary">去对话</Link>}
+            </div>
+          ) : !screens.md ? (
+            <div className="ticket-mobile-list">
+              {tickets.map(ticket => (
+                <article className="ticket-mobile-item ticket-card" key={ticket.ticket_id}>
+                  <button type="button" className="ticket-link" onClick={() => openDetail(ticket.ticket_id)}>
+                    <span className="ticket-title">{ticket.title}</span><span className="ticket-id num">{ticket.ticket_id}</span>
+                  </button>
+                  <div className="chip-row">{statusChip(ticket.status)}{priorityChip(ticket.priority)}{followups(ticket)}</div>
+                  <small className="num">{formatTime(ticket.created_at)}</small>
+                </article>
+              ))}
+              <Pagination current={page} pageSize={pageSize} total={total} simple onChange={setPage} />
+            </div>
+          ) : (
+            <Table
+              rowKey="ticket_id"
+              columns={columns}
+              dataSource={tickets}
+              pagination={total > pageSize ? {
+                current: page,
+                pageSize,
+                total,
+                showSizeChanger: true,
+                showTotal: (t) => `共 ${t} 条`,
+                onChange: (p, ps) => {
+                  setPage(p)
+                  setPageSize(ps)
+                },
+              } : false}
+            />
+          )}
+        </Spin>
+      </div>
 
       <Drawer
-        title={currentTicket ? `工单 ${currentTicket.ticket_id}` : '工单详情'}
+        title={currentTicket ? currentTicket.title : '工单详情'}
         open={drawerOpen}
         onClose={closeDrawer}
-        width={520}
+        width={480}
         destroyOnHidden
       >
         <Spin spinning={detailLoading}>
-          {currentTicket && (
-            <Descriptions column={1} bordered size="small">
-              <Descriptions.Item label="标题">{currentTicket.title}</Descriptions.Item>
-              <Descriptions.Item label="状态">
-                <Tag color={STATUS_MAP[currentTicket.status]?.color || 'default'}>
-                  {STATUS_MAP[currentTicket.status]?.text || currentTicket.status}
-                </Tag>
-              </Descriptions.Item>
-              <Descriptions.Item label="优先级">
-                <Tag color={PRIORITY_MAP[currentTicket.priority]?.color || 'default'}>
-                  {PRIORITY_MAP[currentTicket.priority]?.text || currentTicket.priority}
-                </Tag>
-              </Descriptions.Item>
-              {currentTicket.category && (
-                <Descriptions.Item label="分类">
-                  {CATEGORY_MAP[currentTicket.category] || currentTicket.category}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="问题描述">
-                <div className="ticket-desc">{currentTicket.description}</div>
-              </Descriptions.Item>
-              {currentTicket.agent_reply && (
-                <Descriptions.Item label="客服回复">
-                  <div className="ticket-reply">{currentTicket.agent_reply}</div>
-                </Descriptions.Item>
-              )}
-              {currentTicket.interrupt_reason && (
-                <Descriptions.Item label="转人工原因">
-                  {currentTicket.interrupt_reason}
-                </Descriptions.Item>
-              )}
-              <Descriptions.Item label="人工处理">
-                {currentTicket.human_reviewed ? '是' : '否'}
-              </Descriptions.Item>
-              <Descriptions.Item label="创建时间">
-                {formatTime(currentTicket.created_at)}
-              </Descriptions.Item>
-              {currentTicket.resolved_at && (
-                <Descriptions.Item label="解决时间">
-                  {formatTime(currentTicket.resolved_at)}
-                </Descriptions.Item>
-              )}
-            </Descriptions>
-          )}
+          {currentTicket && <>
+            <dl className="detail-list">
+              <dt>工单号</dt><dd className="num">{currentTicket.ticket_id}</dd>
+              <dt>状态</dt><dd>{statusChip(currentTicket.status)}</dd>
+              <dt>优先级</dt><dd>{priorityChip(currentTicket.priority)}</dd>
+              {currentTicket.category && <><dt>分类</dt><dd>{CATEGORY_MAP[currentTicket.category] || currentTicket.category}</dd></>}
+              <dt>创建时间</dt><dd className="num">{formatTime(currentTicket.created_at)}</dd>
+              {currentTicket.resolved_at && <><dt>解决时间</dt><dd className="num">{formatTime(currentTicket.resolved_at)}</dd></>}
+              <dt>人工处理</dt><dd>{currentTicket.human_reviewed ? '已由客服处理' : '还没有'}</dd>
+              {currentTicket.interrupt_reason && <><dt>转人工原因</dt><dd>{currentTicket.interrupt_reason}</dd></>}
+            </dl>
+            <section className="detail-section">
+              <h3>问题描述</h3>
+              <p className="detail-text">{currentTicket.description}</p>
+            </section>
+            <section className="detail-section">
+              <h3>客服回复</h3>
+              {currentTicket.agent_reply ? <p className="detail-reply">{currentTicket.agent_reply}</p> : <p className="cell-muted">客服还没有回复，处理后会显示在这里。</p>}
+            </section>
+          </>}
         </Spin>
       </Drawer>
     </div>

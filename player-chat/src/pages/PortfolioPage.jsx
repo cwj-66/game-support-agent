@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { PORTFOLIO_PROJECTS } from '../portfolioProjects'
+import './PortfolioPage.css'
 
 export default function PortfolioPage() {
   const navigate = useNavigate()

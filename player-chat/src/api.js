@@ -5,6 +5,11 @@ const TOKEN_KEY = 'gsa_player_token'
 const PLAYER_KEY = 'gsa_player_profile'
 
 export function getStoredToken() {
+  const epoch = localStorage.getItem('gsa_demo_epoch') || ''
+  if ((sessionStorage.getItem('gsa_demo_epoch') || '') !== epoch) {
+    clearSession()
+    sessionStorage.setItem('gsa_demo_epoch', epoch)
+  }
   return sessionStorage.getItem(TOKEN_KEY) || ''
 }
 
@@ -18,6 +23,7 @@ export function getStoredPlayer() {
 }
 
 export function saveSession(token, player) {
+  sessionStorage.setItem('gsa_demo_epoch', localStorage.getItem('gsa_demo_epoch') || '')
   sessionStorage.setItem(TOKEN_KEY, token)
   sessionStorage.setItem(PLAYER_KEY, JSON.stringify(player))
 }
@@ -25,6 +31,7 @@ export function saveSession(token, player) {
 export function clearSession() {
   sessionStorage.removeItem(TOKEN_KEY)
   sessionStorage.removeItem(PLAYER_KEY)
+  Object.keys(sessionStorage).filter(key => key.startsWith('demo-chat:')).forEach(key => sessionStorage.removeItem(key))
 }
 
 export function authHeaders() {
