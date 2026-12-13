@@ -1,0 +1,51 @@
+{
+  "seconds": 7.744,
+  "response": "您好，经查询，您的账号当前处于封禁状态，封禁原因为：使用外挂程序，违反用户协议第3.2条。\n\n同时，系统记录显示您已提交过一份申诉工单（编号：TK-20261001-2001），该工单目前的状态为“已升级处理”，优先级为 P0，暂无客服回复。\n\n如果您需要查看该工单的详细信息或补充申诉材料，请随时告知我。\n\n您还有其他游戏问题，也可以继续咨询。",
+  "trace": {
+    "stages": [
+      {
+        "name": "reasoning",
+        "label": "分析请求",
+        "status": "completed",
+        "duration_ms": 2629
+      },
+      {
+        "name": "tool_exec",
+        "label": "执行工具",
+        "status": "completed",
+        "duration_ms": 213
+      },
+      {
+        "name": "reasoning",
+        "label": "分析请求",
+        "status": "completed",
+        "duration_ms": 2105
+      },
+      {
+        "name": "generate",
+        "label": "组织回复",
+        "status": "completed",
+        "duration_ms": 2459
+      },
+      {
+        "name": "finish",
+        "label": "完成回复",
+        "status": "completed",
+        "duration_ms": 0
+      }
+    ],
+    "tools": [
+      {
+        "name": "lookup_account",
+        "label": "查询账号",
+        "status": "completed"
+      },
+      {
+        "name": "check_ticket",
+        "label": "查询工单",
+        "status": "completed"
+      }
+    ],
+    "source_count": 0
+  }
+}

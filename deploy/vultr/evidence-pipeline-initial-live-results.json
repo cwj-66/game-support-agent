@@ -1,0 +1,168 @@
+[
+  {
+    "question": "现在的人物等级和VIP分别是多少？",
+    "seconds": 7.278,
+    "response": "您好，根据查询到的信息，您当前账号（玩家3）的人物等级为 52 级，VIP 等级为 3。",
+    "deltas": 12,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2095
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 209
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 1232
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 1317
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  },
+  {
+    "question": "我刚充了328元还没收到，能查一下吗？",
+    "seconds": 23.444,
+    "response": "您好，关于您提到的 328 元充值未到账的情况，目前系统核实到您的账号确实存在“充值订单已支付但未到账”的异常记录，正在核实支付渠道信息。\n\n同时，我查到您有一张相关的客服工单（TK-20261003-3001，充值异常核实）当前状态为**处理中**，客服正在与支付渠道进行核实。\n\n建议您先尝试完全退出游戏并重新登录，看是否能刷新到账状态。如果等待 24 小时后仍未到账，您可以通过游戏内反馈界面补充提供您的 UID、充值时间、金额以及带有商户订单号的支付截图，以便客服为您进行人工补单。\n\n请问您需要我帮您查看这张处理中工单的更多详情，或者协助您补充相关材料吗？",
+    "deltas": 53,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2887
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 7870
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2116
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 15
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 5446
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 4140
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        },
+        {
+          "name": "query_knowledge",
+          "label": "检索知识库",
+          "status": "completed"
+        },
+        {
+          "name": "check_ticket",
+          "label": "查询工单",
+          "status": "completed"
+        }
+      ],
+      "source_count": 3
+    }
+  },
+  {
+    "question": "那通常要等多久才能到账？",
+    "seconds": 17.813,
+    "response": "您好，关于具体的到账时间，目前系统没有统一的固定时效说明。\n\n您的工单 TK-20261003-3001（充值异常核实）当前状态为**处理中**，客服正在与支付渠道进行核实，实际到账时间取决于支付渠道的反馈进度。\n\n作为一般参考，如果等待 24 小时后仍未到账，您可以通过游戏内反馈界面补充提供 UID、充值时间、金额以及带有商户订单号的支付截图，以便客服为您进行人工补单。\n\n在等待期间，您也可以尝试完全退出游戏并重新登录，看是否能刷新到账状态。如果您需要查看这张工单的更多详情或协助补充材料，请随时告诉我。",
+    "deltas": 49,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2933
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 4489
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 5195
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 3812
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "query_knowledge",
+          "label": "检索知识库",
+          "status": "completed"
+        }
+      ],
+      "source_count": 3
+    }
+  }
+]

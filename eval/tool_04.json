@@ -3,7 +3,7 @@
     "id": "tool_04",
     "suite_version": 2,
     "user_id": "10003",
-    "question": "我的工单 TK-20260520-3001 处理到哪了？",
+    "question": "我的工单 TK-20261003-3001 处理到哪了？",
     "ground_truth": "工单正在处理中，客服正在与支付渠道核实。",
     "expected_tool_sequence": [
       {
@@ -11,6 +11,7 @@
       }
     ],
     "category": "ticket",
-    "fixture": "scripts/mysql/init.sql:support_tickets:TK-20260520-3001"
+    "fixture": "scripts/mysql/init.sql:support_tickets:TK-20261003-3001"
   }
 ]
+

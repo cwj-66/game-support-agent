@@ -1,0 +1,254 @@
+[
+  {
+    "run": "login then chat then accounts, slow network with portfolio preload",
+    "ms": 3083
+  },
+  {
+    "run": "true cold direct chat, 75 KiB/s and 150ms",
+    "width": 390,
+    "ms": 2603,
+    "display": [
+      {
+        "ms": 504,
+        "stage": "blank"
+      },
+      {
+        "ms": 505,
+        "stage": "bootstrap"
+      },
+      {
+        "ms": 2534,
+        "stage": "access-loading"
+      },
+      {
+        "ms": 2540,
+        "stage": "other"
+      },
+      {
+        "ms": 2546,
+        "stage": "accounts"
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/bootstrap-ee75501535.js",
+        "startMs": 498,
+        "durationMs": 579,
+        "encoded": 647,
+        "decoded": 1277,
+        "transfer": 947
+      },
+      {
+        "path": "/assets/index-Ch3GS3GJ.js",
+        "startMs": 499,
+        "durationMs": 859,
+        "encoded": 415,
+        "decoded": 726,
+        "transfer": 715
+      },
+      {
+        "path": "/assets/rolldown-runtime-QTnfLwEv.js",
+        "startMs": 499,
+        "durationMs": 594,
+        "encoded": 422,
+        "decoded": 694,
+        "transfer": 722
+      },
+      {
+        "path": "/assets/shell-DMMipwHP.js",
+        "startMs": 499,
+        "durationMs": 2023,
+        "encoded": 95994,
+        "decoded": 303629,
+        "transfer": 96294
+      },
+      {
+        "path": "/assets/shell-nxPrF5W-.css",
+        "startMs": 499,
+        "durationMs": 1030,
+        "encoded": 6271,
+        "decoded": 25662,
+        "transfer": 6571
+      },
+      {
+        "path": "/api/v1/access/status",
+        "startMs": 1079,
+        "durationMs": 528,
+        "encoded": 105,
+        "decoded": 105,
+        "transfer": 405
+      },
+      {
+        "path": "/api/v1/demo/players",
+        "startMs": 1079,
+        "durationMs": 543,
+        "encoded": 1106,
+        "decoded": 1106,
+        "transfer": 1406
+      }
+    ]
+  },
+  {
+    "run": "true cold direct chat, 75 KiB/s and 150ms",
+    "width": 1366,
+    "ms": 2635,
+    "display": [
+      {
+        "ms": 495,
+        "stage": "blank"
+      },
+      {
+        "ms": 497,
+        "stage": "bootstrap"
+      },
+      {
+        "ms": 2568,
+        "stage": "access-loading"
+      },
+      {
+        "ms": 2574,
+        "stage": "other"
+      },
+      {
+        "ms": 2583,
+        "stage": "accounts"
+      }
+    ],
+    "resources": [
+      {
+        "path": "/assets/bootstrap-ee75501535.js",
+        "startMs": 487,
+        "durationMs": 1080,
+        "encoded": 647,
+        "decoded": 1277,
+        "transfer": 947
+      },
+      {
+        "path": "/assets/index-Ch3GS3GJ.js",
+        "startMs": 487,
+        "durationMs": 1095,
+        "encoded": 415,
+        "decoded": 726,
+        "transfer": 715
+      },
+      {
+        "path": "/assets/rolldown-runtime-QTnfLwEv.js",
+        "startMs": 488,
+        "durationMs": 1111,
+        "encoded": 422,
+        "decoded": 694,
+        "transfer": 722
+      },
+      {
+        "path": "/assets/shell-DMMipwHP.js",
+        "startMs": 488,
+        "durationMs": 2069,
+        "encoded": 95994,
+        "decoded": 303629,
+        "transfer": 96294
+      },
+      {
+        "path": "/assets/shell-nxPrF5W-.css",
+        "startMs": 488,
+        "durationMs": 1275,
+        "encoded": 6271,
+        "decoded": 25662,
+        "transfer": 6571
+      },
+      {
+        "path": "/api/v1/access/status",
+        "startMs": 1569,
+        "durationMs": 256,
+        "encoded": 105,
+        "decoded": 105,
+        "transfer": 405
+      },
+      {
+        "path": "/api/v1/demo/players",
+        "startMs": 1569,
+        "durationMs": 531,
+        "encoded": 1106,
+        "decoded": 1106,
+        "transfer": 1406
+      }
+    ]
+  },
+  {
+    "run": "first open conversation UI on slow network, no message sent",
+    "ms": 3453,
+    "resources": [
+      {
+        "path": "/assets/conversation-DtqQy2Rk.js",
+        "durationMs": 3216,
+        "encoded": 125541,
+        "protocol": "h2"
+      },
+      {
+        "path": "/assets/conversation-DCgDfJ4t.css",
+        "durationMs": 1034,
+        "encoded": 1021,
+        "protocol": "h2"
+      },
+      {
+        "path": "/api/v1/demo/login",
+        "durationMs": 1049,
+        "encoded": 469,
+        "protocol": "h2"
+      },
+      {
+        "path": "/favicon.svg",
+        "durationMs": 1119,
+        "encoded": 19016,
+        "protocol": "h2"
+      }
+    ]
+  },
+  {
+    "run": "normal network cold direct chat",
+    "ms": 1290,
+    "resources": [
+      {
+        "path": "/assets/bootstrap-ee75501535.js",
+        "durationMs": 223,
+        "encoded": 647,
+        "protocol": "h2"
+      },
+      {
+        "path": "/assets/index-Ch3GS3GJ.js",
+        "durationMs": 227,
+        "encoded": 415,
+        "protocol": "h2"
+      },
+      {
+        "path": "/assets/rolldown-runtime-QTnfLwEv.js",
+        "durationMs": 666,
+        "encoded": 422,
+        "protocol": "h2"
+      },
+      {
+        "path": "/assets/shell-DMMipwHP.js",
+        "durationMs": 1007,
+        "encoded": 95994,
+        "protocol": "h2"
+      },
+      {
+        "path": "/assets/shell-nxPrF5W-.css",
+        "durationMs": 665,
+        "encoded": 6271,
+        "protocol": "h2"
+      },
+      {
+        "path": "/api/v1/access/status",
+        "durationMs": 786,
+        "encoded": 105,
+        "protocol": "h2"
+      },
+      {
+        "path": "/api/v1/demo/players",
+        "durationMs": 787,
+        "encoded": 1106,
+        "protocol": "h2"
+      }
+    ]
+  }
+]

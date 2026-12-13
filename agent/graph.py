@@ -31,6 +31,9 @@ async def route_from_reasoning(state: AgentState) -> Literal["tool_exec", "gener
     """reasoning 节点路由：有 tool_calls → tool_exec，否则 → generate"""
     from langchain_core.messages import AIMessage
 
+    if (state.get('metadata') or {}).get('ticket_resolution_reply'):
+        return 'generate'
+
     messages = state.get("messages", [])
     for msg in reversed(messages):
         if isinstance(msg, AIMessage):
@@ -55,8 +58,16 @@ workflow.add_conditional_edges(
     {"tool_exec": "tool_exec", "generate": "generate"},
 )
 
-workflow.add_edge("tool_exec", "reasoning")
-workflow.add_edge("generate", "finish")
+async def route_from_generation(state: AgentState) -> Literal['tool_exec', 'finish']:
+    """The answer model may request missing evidence instead of inventing an answer."""
+    from langchain_core.messages import AIMessage
+    last = state.get('messages', [])[-1]
+    return 'tool_exec' if isinstance(last, AIMessage) and last.tool_calls else 'finish'
+
+
+workflow.add_edge("tool_exec", "generate")
+workflow.add_conditional_edges('generate', route_from_generation,
+                              {'tool_exec': 'tool_exec', 'finish': 'finish'})
 workflow.add_edge("finish", END)
 
 _compiled_graph = None
@@ -170,6 +181,14 @@ async def stream_agent_events(session_id: str, user_id: str, user_query: str):
     trace["stages"] = completed_stages
     yield {
         "type": "done", "status": "ok", "response": result.get("final_response") or "",
+        "sources": (result.get("metadata") or {}).get("sources") or [],
         "ticket_offer": result.get("ticket_offer"), "human_offer": result.get("human_offer"),
-        "metadata": {"execution_time_ms": int((time.perf_counter() - start) * 1000), "execution_trace": trace},
+        "metadata": {"execution_time_ms": int((time.perf_counter() - start) * 1000), "execution_trace": trace,
+                     "reply_generation": {key: (result.get('metadata') or {}).get('reply_generation', {}).get(key)
+                                          for key in ('mode', 'model')},
+                     "knowledge_evidence": {
+                         "status": ((result.get("metadata") or {}).get("knowledge_result") or {}).get("evidence_status", "insufficient"),
+                         "quote": ((result.get("metadata") or {}).get("knowledge_result") or {}).get("source_quote", "")
+                             if ((result.get("metadata") or {}).get("knowledge_result") or {}).get("has_answer") else "",
+                     }},
     }

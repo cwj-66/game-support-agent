@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional, TypeVar
 
@@ -29,7 +30,8 @@ async def run_blocking(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     这样释放会话锁或容量名额时，对应的数据库操作确实已经结束（耗时受 MySQL 读写超时约束）。
     """
     loop = asyncio.get_running_loop()
-    future = loop.run_in_executor(_get_executor(), functools.partial(fn, *args, **kwargs))
+    call = functools.partial(fn, *args, **kwargs)
+    future = loop.run_in_executor(_get_executor(), copy_context().run, call)
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:

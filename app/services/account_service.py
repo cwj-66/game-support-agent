@@ -68,9 +68,12 @@ def _filter_fields(record: dict[str, Any], fields: str) -> dict[str, Any]:
     if groups:
         result: dict[str, Any] = {}
         for group in groups:
-            for f in FIELD_GROUPS.get(group, []):
+            requested = FIELD_GROUPS.get(group, [group] if group in record else [])
+            for f in requested:
                 if f in record:
                     result[f] = record[f]
+        if not result:
+            return {'error': '查询字段不受支持，请使用 profile、status、recharge 或 login。'}
         return result
 
     result = {}

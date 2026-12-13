@@ -1,0 +1,175 @@
+[
+  {
+    "question": "我刚充了328元还没收到，能查一下吗？",
+    "seconds": 8.469,
+    "response": "已查到您的账号存在充值异常记录，目前有一张处理中的工单 TK-20261003-3001（充值异常核实，优先级 P0），客服正在与支付渠道核实。不过系统暂未返回您提到的 ¥328 这笔具体订单的明细，因此尚不能确认该笔交易就是当前正在核实的异常订单。\n\n建议您先留意工单 TK-20261003-3001 的后续回复；如果您有该笔 ¥328 充值的订单号或支付凭证，也可以补充提供，便于加快核实。需要我帮您查看这张工单的最新详情吗？",
+    "deltas": 43,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 3355
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 246
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 4283
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        },
+        {
+          "name": "check_ticket",
+          "label": "查询工单",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  },
+  {
+    "question": "那通常要等多久才能到账？",
+    "seconds": 15.617,
+    "response": "关于充值异常核实的具体到账时长，目前知识库中没有统一的时效标准，实际处理时间取决于支付渠道的反馈进度。\n\n您当前有一张处理中的工单 TK-20261003-3001（充值异常核实，优先级 P0），客服正在与支付渠道核实中。由于缺少该笔 ¥328 充值的订单明细证据，尚不能确认这笔交易就是当前工单正在核实的异常订单。建议您留意工单后续回复；如果您有该笔充值的订单号或支付凭证，也可以补充提供，以便加快核实。",
+    "deltas": 38,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 3111
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 5944
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 5634
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "query_knowledge",
+          "label": "检索知识库",
+          "status": "completed"
+        }
+      ],
+      "source_count": 3
+    }
+  },
+  {
+    "question": "先不说充值，我的人物现在几级？",
+    "seconds": 5.136,
+    "response": "您当前人物等级为 52 级，VIP 等级为 3。",
+    "deltas": 6,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 1973
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 83
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 1471
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  },
+  {
+    "question": "为什么我的账号被封了？",
+    "seconds": 5.459,
+    "response": "您的账号目前处于已封禁状态，封禁原因是使用外挂程序，违反了用户协议第3.2条。\n\n如果您认为封禁有误或希望申诉，可以告诉我，我可以协助您提交账号封禁申诉工单。",
+    "deltas": 14,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 3488
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 88
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 1660
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  }
+]

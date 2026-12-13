@@ -60,7 +60,17 @@ class DemoAccessMiddleware:
                 if request.method not in {"GET", "HEAD", "OPTIONS"} and origin and urlsplit(origin).hostname != request.url.hostname:
                     await JSONResponse({"detail": "不允许跨站操作"}, status_code=403)(scope, receive, send)
                     return
-        await self.app(scope, receive, send)
+        from app.services.demo_tickets import ticket_visitor
+        from app.services.visitor_quota import visitor_claim, managed
+        visitor = visitor_claim(Request(scope)) if scope['type'] == 'http' and enabled() else None
+        if scope['type'] == 'http' and enabled() and managed() and scope.get('path', '').startswith('/api/v1/') and not scope['path'].startswith('/api/v1/access/') and not visitor:
+            await JSONResponse({'detail': '请从作品集重新登录', 'code': 'demo_access_required'}, status_code=401)(scope, receive, send)
+            return
+        token = ticket_visitor.set(visitor)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            ticket_visitor.reset(token)
 
 
 async def _get_rate_redis():

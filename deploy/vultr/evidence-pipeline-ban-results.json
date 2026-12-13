@@ -1,0 +1,49 @@
+[
+  {
+    "question": "为什么我的账号被封了？",
+    "seconds": 5.91,
+    "response": "您的账号目前处于已封禁状态，封禁原因是使用外挂程序，违反了用户协议第3.2条。\n\n关于解封事宜，您此前提交的工单 TK-20261001-2001（申请解封）当前状态为已升级，优先级 P0，正在处理中。如果您有新的申诉材料或补充说明，可以告诉我，我帮您记录到该工单下。",
+    "deltas": 26,
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2711
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 123
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 2431
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        },
+        {
+          "name": "check_ticket",
+          "label": "查询工单",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  }
+]

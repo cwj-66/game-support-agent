@@ -62,7 +62,8 @@ async def lookup_account(user_id: str, fields: str = "") -> dict:
     Args:
         user_id: 玩家 UID
         fields: 需要返回的分类，逗号分隔，例如 "status,recharge"。
-                可用值: status（封禁状态）/ recharge（充值记录）/ login（登录信息）。
+                可用值: profile（昵称、区服、等级 level、VIP等级 vip_level）/
+                status（账号状态及封禁原因）/ recharge（累计充值与充值异常说明，不含单笔订单）/ login（登录信息）。
                 不传时返回全部。
     """
     from app.core.blocking import run_blocking

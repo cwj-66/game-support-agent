@@ -14,6 +14,14 @@ from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
+def no_paid_ticket_routing_in_unit_tests(monkeypatch):
+    """Unit tests never spend model tokens; real classification has a separate five-case script."""
+    from unittest.mock import Mock
+    monkeypatch.setattr('app.services.ticket_routing._call_classifier',
+                        Mock(side_effect=RuntimeError('External calls disabled in unit tests')))
+
+
+@pytest.fixture(autouse=True)
 def fresh_coordination():
     """每个用例使用全新的内存协调状态与熔断器。"""
     from app.core import resilience

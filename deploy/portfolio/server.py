@@ -1,5 +1,6 @@
 """Private portfolio, served on loopback behind Nginx. Python 3.10+."""
 import hashlib
+import re
 import base64
 import hmac
 import json
@@ -13,17 +14,19 @@ from collections import deque
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs, quote
 
 ROOT = Path(__file__).resolve().parent / 'public'
 PASSWORD_HASH = os.environ['PORTFOLIO_PASSWORD_HASH']
 SALT = bytes.fromhex(os.environ['PORTFOLIO_PASSWORD_SALT'])
 SECURE = os.environ.get('PORTFOLIO_SECURE_COOKIE', '1') == '1'
 SESSION_TTL = 8 * 3600
-SESSIONS = {}
 ATTEMPTS = {}
 LOCK = threading.Lock()
 VISITORS = VisitorStore(os.environ['DEMO_VISITOR_DB_PATH'])
+with VISITORS.connect() as db:
+    db.execute('''CREATE TABLE IF NOT EXISTS portfolio_sessions (
+        token_hash TEXT PRIMARY KEY, visitor TEXT NOT NULL, expires REAL NOT NULL)''')
 PAGES = {'/': 'index.html', '/projects/game-support/': 'game.html',
          '/projects/loading-report/': 'loading.html', '/experience/internship/': 'loading.html',
          '/demo/game-support/': 'demo.html'}
@@ -45,14 +48,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def authenticated(self):
         now = time.time()
-        with LOCK:
-            for token in list(SESSIONS):
-                if SESSIONS[token][1] < now:
-                    del SESSIONS[token]
-            session = SESSIONS.get(self.token())
-        if not session or session[0] != self.visitor():
+        token_hash = hashlib.sha256(self.token().encode()).hexdigest()
+        with VISITORS.connect() as db:
+            db.execute('DELETE FROM portfolio_sessions WHERE expires <= ?', (now,))
+            session = db.execute('SELECT visitor FROM portfolio_sessions WHERE token_hash=?',
+                                 (token_hash,)).fetchone()
+        if not session or session['visitor'] != self.visitor():
             return False
-        state = VISITORS.state(session[0])
+        state = VISITORS.state(session['visitor'])
         return bool(state and not state['blocked'])
 
     def visitor(self):
@@ -84,7 +87,17 @@ class Handler(BaseHTTPRequestHandler):
         if hasattr(self, '_visitor_cookie'):
             self.send_header('Set-Cookie', self._visitor_cookie)
         self.send_header('X-Robots-Tag', 'noindex, nofollow, noarchive')
-        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+        style_sources = "'self'"
+        script_sources = "'self'"
+        if content_type.startswith('text/html'):
+            for inline_style in re.findall(rb'<style\b[^>]*>(.*?)</style>', body, re.DOTALL | re.IGNORECASE):
+                digest = base64.b64encode(hashlib.sha256(inline_style).digest()).decode('ascii')
+                style_sources += " 'sha256-" + digest + "'"
+            for inline_script in re.findall(rb'<script\b[^>]*\bdata-pin-bootstrap="20261006"[^>]*>(.*?)</script>', body, re.DOTALL | re.IGNORECASE):
+                normalized_script = inline_script.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+                digest = base64.b64encode(hashlib.sha256(normalized_script).digest()).decode('ascii')
+                script_sources += " 'sha256-" + digest + "'"
+        self.send_header('Content-Security-Policy', "default-src 'none'; style-src " + style_sources + "; script-src " + script_sources + "; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
         for key, value in (extra or {}).items():
             for item in (value if isinstance(value, list) else [value]):
                 self.send_header(key, item)
@@ -132,10 +145,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, file.read_bytes(), mimetypes.guess_type(file.name)[0] or 'application/octet-stream')
         if path == '/login':
             if self.authenticated():
-                return self.send(303, extra={'Location': '/'})
+                target = parse_qs(urlsplit(self.path).query).get('next', ['/'])[0]
+                if not target.startswith('/') or target.startswith('//') or '\\' in target or '\r' in target or '\n' in target or urlsplit(target).path == '/login':
+                    target = '/'
+                return self.send(303, extra={'Location': target})
             return self.send(200, (ROOT / 'login.html').read_bytes())
         if not self.authenticated():
-            return self.send(303, extra={'Location': '/login'})
+            return self.send(303, extra={'Location': '/login?next=' + quote(self.path, safe='')})
         if not path.endswith('/') and path + '/' in PAGES:
             return self.send(308, extra={'Location': path + '/'})
         if path == '/demo/game-support/':
@@ -152,8 +168,9 @@ class Handler(BaseHTTPRequestHandler):
         if not origin or urlsplit(origin).netloc != host or self.headers.get('X-Portfolio-Request') != '1':
             return self.json(403, {'error': '请从本站页面重新提交。'})
         if path == '/auth/logout':
-            with LOCK:
-                SESSIONS.pop(self.token(), None)
+            with VISITORS.connect() as db:
+                db.execute('DELETE FROM portfolio_sessions WHERE token_hash=?',
+                           (hashlib.sha256(self.token().encode()).hexdigest(),))
             return self.json(200, {'ok': True}, {'Set-Cookie': ['portfolio_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict' + ('; Secure' if SECURE else ''), 'gsa_demo_access=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict' + ('; Secure' if SECURE else '')]})
         if path != '/auth/login':
             return self.json(404, {'error': '页面不存在。'})
@@ -183,8 +200,9 @@ class Handler(BaseHTTPRequestHandler):
         if not correct:
             return self.json(401, {'error':f"密码不正确，请输入简历中手机号的后四位；还可尝试 {result['remaining']} 次。"})
         token = secrets.token_urlsafe(32)
-        with LOCK:
-            SESSIONS[token] = (ident, now + SESSION_TTL)
+        with VISITORS.connect() as db:
+            db.execute('INSERT INTO portfolio_sessions VALUES(?,?,?)',
+                       (hashlib.sha256(token.encode()).hexdigest(), ident, now + SESSION_TTL))
         cookie = f'portfolio_session={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict'
         if SECURE:
             cookie += '; Secure'

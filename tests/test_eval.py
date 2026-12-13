@@ -12,10 +12,12 @@ from eval.evaluate import (
 )
 
 
-def test_eval_suite_has_27_grounded_cases():
+def test_eval_suite_has_100_cases_and_preserves_27_historical_definitions():
     cases = load_test_cases()
+    assert len(cases) == 100
+    assert len({case["id"] for case in cases}) == 100
+    cases = [case for case in cases if case.get('record_type') != 'self_test']
     assert len(cases) == 27
-    assert len({case["id"] for case in cases}) == 27
     assert all(case["suite_version"] in (2, 3) and case["fixture"] for case in cases)
     assert all(len(case["turns"]) >= 2 for case in cases if case["id"].startswith("mc_"))
 
@@ -43,6 +45,8 @@ def test_eval_suite_has_27_grounded_cases():
 
 def test_rag_cases_reference_real_knowledge():
     cases = load_test_cases("rag")
+    assert len(cases) == 22
+    cases = [case for case in cases if case.get('record_type') != 'self_test']
     assert len(cases) == 7
     assert all(case["suite_version"] == 3 for case in cases)
     assert all(case["fixture"].startswith("enterprise-rag") for case in cases)

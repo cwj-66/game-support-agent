@@ -36,7 +36,7 @@ def _shared_http_client() -> httpx.AsyncClient:
 def get_chat_model(model_name: Optional[str] = None) -> ChatOpenAI:
     """返回指定模型的共享实例；SDK 自带重试关闭，统一由 guarded_call 控制。"""
     settings = get_settings()
-    model = model_name or settings.REASONING_MODEL_NAME or "qwen3.8-flash"
+    model = model_name or settings.REASONING_MODEL_NAME or "qwen3.8-max"
     http_client = _shared_http_client()
     if model not in _models:
         extra_body = (
@@ -75,6 +75,25 @@ async def llm_stream(llm: Any, messages: list, on_text: Callable[[str], None]) -
         return "".join(parts)
 
     return await guarded_call("qwen", run, can_retry=lambda: not parts)
+
+
+async def llm_stream_message(llm: Any, messages: list, on_text: Callable[[str], None]):
+    """Preserve tool-call chunks as well as answer text in a model-led continuation."""
+    from langchain_core.messages import AIMessage
+    emitted = []
+
+    async def run():
+        combined = None
+        async for chunk in llm.astream(messages):
+            combined = chunk if combined is None else combined + chunk
+            if isinstance(chunk.content, str) and chunk.content:
+                emitted.append(chunk.content)
+                on_text(chunk.content)
+        if combined is None:
+            return AIMessage(content='')
+        return AIMessage(content=combined.content, tool_calls=combined.tool_calls)
+
+    return await guarded_call('qwen', run, can_retry=lambda: not emitted)
 
 
 async def close_llm_clients() -> None:

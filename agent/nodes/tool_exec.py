@@ -3,12 +3,13 @@
 import asyncio
 import json
 from datetime import datetime, timezone
+from uuid import uuid4
 from typing import Dict, Any, List
 
 from langchain_core.messages import AIMessage, ToolMessage
 
 from ..state import AgentState
-from ..tools import get_all_tools, simplify_tool_context
+from ..tools import get_all_tools
 from app.core.config import get_settings
 from app.core.resilience import guarded_call
 
@@ -25,6 +26,40 @@ def _tool_result_text(result: Any) -> str:
     if isinstance(result, dict) or isinstance(result, list):
         return json.dumps(result, ensure_ascii=False)
     return str(result)
+
+
+async def _invoke_query(tool, name, args, settings):
+    """Read tools may run concurrently; verified visitor scope stays in contextvars."""
+    from app.services.demo_tickets import ticket_visitor
+    timeout = (settings.MCP_KNOWLEDGE_TIMEOUT_SECONDS if name == 'query_knowledge'
+               else settings.MCP_TOOL_TIMEOUT_SECONDS)
+    if name == 'check_ticket' and ticket_visitor.get():
+        from app.core.blocking import run_blocking
+        from app.services.ticket_service import check_ticket_core
+        return await asyncio.wait_for(run_blocking(check_ticket_core, args['user_id'], args.get('ticket_id', '')), timeout)
+    return await guarded_call('mcp', lambda: asyncio.wait_for(tool.ainvoke(args), timeout), retries=0)
+
+
+def _needs_case_evidence(record):
+    """Account incident reads require case evidence before suggesting a next action.
+
+    This is a read-tool dependency, not an utterance router or a reply template.
+    Profile/login-only projections do not acquire unrelated case records.
+    """
+    if record.get('tool') != 'lookup_account' or record.get('status') != 'completed' or record.get('duplicate'):
+        return False
+    fields = record.get('input', {}).get('fields') or ''
+    fields = {field.strip() for field in fields.split(',') if field.strip()} if isinstance(fields, str) else set(fields)
+    if fields and not fields.intersection({'status', 'recharge', 'ban_reason', 'abnormal_detail'}):
+        return False
+    try:
+        data = json.loads(record.get('output', '{}'))
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(data, dict) or data.get('error'):
+        return False
+    return bool(data.get('ban_reason') or data.get('abnormal_detail') or
+                data.get('status') not in (None, '', 'normal', 'unknown', 'not_found'))
 
 
 from ..events import emit_event
@@ -46,7 +81,7 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
 
     settings = get_settings()
     tools_map = {t.name: t for t in get_all_tools(state.get("user_id", ""))}
-    tool_messages: List[ToolMessage] = []
+    tool_messages: List[AIMessage | ToolMessage] = []
     tool_call_records: List[Dict[str, Any]] = []
     metadata = state.get("metadata", {})
 
@@ -71,6 +106,26 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
         if tc["name"] == "propose_ticket":
             issue_type = tc["args"].get("issue_type", "other")
             summary = tc["args"].get("summary", "")
+            from app.core.blocking import run_blocking
+            from app.services.ticket_service import expedite_existing_ticket, existing_ticket_reply
+            emit_event({'type': 'tool', 'id': tc['id'], 'name': 'check_ticket', 'label': '检查重复工单', 'status': 'running'})
+            try:
+                existing = await run_blocking(expedite_existing_ticket, state.get('user_id', ''), issue_type, summary)
+                reply = existing_ticket_reply(existing.ticket_id) if existing else None
+                status = 'completed'
+            except Exception:
+                existing = None
+                reply = '暂时无法核对已有工单，为避免重复提交，本次没有创建工单。请稍后再试。'
+                status = 'failed'
+            emit_event({'type': 'tool', 'id': tc['id'], 'name': 'check_ticket', 'label': '检查重复工单', 'status': status})
+            record = {'tool': 'check_ticket', 'input': {'user_id': state.get('user_id', '')}, 'status': status,
+                      'output': reply or '未找到相同问题的未完成工单'}
+            if reply:
+                metadata['ticket_offer_pending'] = False
+                metadata['ticket_resolution_reply'] = reply
+                return {'ticket_offer': None, 'metadata': metadata, 'node_trace': ['tool_exec'],
+                        'tool_calls': prev_tool_calls + [record],
+                        'messages': [ToolMessage(content=reply, name='propose_ticket', tool_call_id=tc['id'])]}
             metadata["ticket_offer_pending"] = True
             return {
                 "ticket_offer": {
@@ -83,6 +138,7 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
                     tool_call_id=tc["id"],
                 )],
                 "metadata": metadata,
+                "tool_calls": prev_tool_calls + [record],
                 "node_trace": ["tool_exec"],
             }
 
@@ -104,6 +160,21 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
                 "node_trace": ["tool_exec"],
             }
 
+    # Batch only independent reads selected by the model. Mutations above remain sequential.
+    scheduled, signatures = {}, set()
+    for call in last_ai.tool_calls:
+        name = call['name']
+        args = dict(call['args'])
+        if name in ('lookup_account', 'check_ticket'):
+            args['user_id'] = state.get('user_id', '')
+        signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        duplicate = any(r.get('tool') == name and r.get('input') == args for r in prev_tool_calls)
+        if name in ('lookup_account', 'check_ticket', 'query_knowledge') and name in tools_map and not duplicate and signature not in signatures:
+            signatures.add(signature)
+            emit_event({'type': 'tool', 'id': call['id'], 'name': name, 'label': TOOLS.get(name, name), 'status': 'running'})
+            scheduled[call['id']] = _invoke_query(tools_map[name], name, args, settings)
+    completed = dict(zip(scheduled, await asyncio.gather(*scheduled.values(), return_exceptions=True)))
+
     for tc in last_ai.tool_calls:
         tool_name: str = tc["name"]
         tool_args: dict = dict(tc["args"])
@@ -120,7 +191,7 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             "status": "started",
         }
 
-        if tool_name in TOOLS:
+        if tool_name in TOOLS and tool_call_id not in completed:
             emit_event({"type": "tool", "id": tool_call_id, "name": tool_name, "label": TOOLS[tool_name], "status": "running"})
         tool = tools_map.get(tool_name)
         if tool is None:
@@ -138,7 +209,7 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
 
         is_duplicate = False
         if tool_name in ("check_ticket", "lookup_account"):
-            for prev_call in state.get("tool_calls", []):
+            for prev_call in [*prev_tool_calls, *tool_call_records]:
                 if prev_call.get("tool") == tool_name and prev_call.get("input") == tool_args:
                     is_duplicate = True
                     break
@@ -162,12 +233,12 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             continue
 
         try:
-            timeout = (settings.MCP_KNOWLEDGE_TIMEOUT_SECONDS if tool_name == "query_knowledge"
-                       else settings.MCP_TOOL_TIMEOUT_SECONDS)
-            # 决策：MCP 层不重试（检索/模型调用在更内层已有一次重试），只设超时并计入熔断。
-            result = await guarded_call(
-                "mcp", lambda: asyncio.wait_for(tool.ainvoke(tool_args), timeout), retries=0,
-            )
+            if tool_call_id in completed:
+                result = completed[tool_call_id]
+                if isinstance(result, BaseException):
+                    raise result
+            else:
+                result = await _invoke_query(tool, tool_name, tool_args, settings)
             result_str = _tool_result_text(result)
             record["status"] = "completed"
             record["output"] = result_str
@@ -207,6 +278,26 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
         if tool_name in TOOLS:
             emit_event({"type": "tool", "id": tool_call_id, "name": tool_name, "label": TOOLS[tool_name], "status": record["status"]})
         tool_call_records.append(record)
+
+    all_records = prev_tool_calls + tool_call_records
+    if any(_needs_case_evidence(record) for record in tool_call_records) and not any(record.get('tool') == 'check_ticket' for record in all_records):
+        # Preserve the real tool invocation, visitor authorization, failures and audit trail.
+        name, call_id = 'check_ticket', 'case_evidence_' + uuid4().hex
+        args = {'user_id': state.get('user_id', '')}
+        emit_event({'type': 'tool', 'id': call_id, 'name': name, 'label': TOOLS[name], 'status': 'running'})
+        try:
+            result = await _invoke_query(tools_map[name], name, args, settings)
+            output, status = _tool_result_text(result), 'completed'
+        except Exception:
+            output, status = json.dumps({'error': '相关工单暂时无法查询'}, ensure_ascii=False), 'failed'
+        tool_messages.extend([
+            AIMessage(content='', tool_calls=[{'name': name, 'id': call_id, 'args': args}]),
+            ToolMessage(name=name, tool_call_id=call_id, content=output),
+        ])
+        tool_call_records.append({'tool': name, 'input': args, 'output': output, 'status': status,
+                                  'origin': 'account_case_evidence_dependency',
+                                  'timestamp': datetime.now(timezone.utc).isoformat()})
+        emit_event({'type': 'tool', 'id': call_id, 'name': name, 'label': TOOLS[name], 'status': status})
 
     return {
         "messages": tool_messages,

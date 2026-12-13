@@ -70,3 +70,8 @@ docs/面试项目地图.md
 *.bak
 .cache/
 .codex_docker_config/
+desktop.ini
+
+# Local debug artifacts
+.playwright-mcp/
+示例.html.txt

@@ -38,7 +38,7 @@ def test_create_ticket_succeeds_only_with_database_ticket():
         result = create_ticket_core("player-1", "payment", "未到账")
 
     create.assert_called_once_with(
-        player_uid="player-1", title="充值/退款问题", description="未到账", priority="P0"
+        player_uid="player-1", title="充值/退款问题", description="未到账", priority="P0", category="payment"
     )
     assert result["status"] == "submitted"
     assert result["ticket_id"] == "TK-3"

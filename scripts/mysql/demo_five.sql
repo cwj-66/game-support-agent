@@ -24,3 +24,9 @@ VALUES
 ON DUPLICATE KEY UPDATE
     title=VALUES(title), description=VALUES(description), agent_reply=VALUES(agent_reply);
 COMMIT;
+
+-- Keep unfinished public demo fixtures current while retaining their stable IDs.
+UPDATE support_tickets SET created_at='2026-10-01 19:00:00' WHERE ticket_id='TK-20261001-2001' AND status <> 'resolved';
+UPDATE support_tickets SET created_at='2026-10-03 15:00:00' WHERE ticket_id='TK-20261003-3001' AND status <> 'resolved';
+UPDATE support_tickets SET created_at='2026-10-04 10:00:00' WHERE ticket_id='TK-DEMO-10004' AND status <> 'resolved';
+

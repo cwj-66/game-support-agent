@@ -37,3 +37,26 @@ async def test_confirm_ticket_reports_database_failure():
     # 建单前先消费待确认状态，失败后恢复，允许玩家再次确认
     assert append_state.await_args.kwargs["extra_state"] == {"ticket_offer": None}
     assert append_reply.await_args.kwargs["ticket_offer"] == {"issue_type": "payment", "summary": "未到账"}
+
+
+@pytest.mark.asyncio
+async def test_confirm_reuses_ticket_created_after_offer(tmp_path, monkeypatch):
+    from app.services.demo_tickets import DemoTicketStore, ticket_visitor
+    monkeypatch.setenv('DEMO_TICKET_DB_PATH', str(tmp_path / 'confirm.sqlite3'))
+    checkpoint = SimpleNamespace(checkpoint={'channel_values': {
+        'ticket_offer': {'issue_type': 'bug', 'summary': '进入副本后闪退'}, 'tool_calls': []}})
+    store = DemoTicketStore('confirm-race-visitor')
+    existing = store.create('10003', '副本闪退', '进入副本后闪退', category='bug')
+    token = ticket_visitor.set('confirm-race-visitor')
+    append_reply = AsyncMock()
+    try:
+        with patch('app.api.v1.chat.get_checkpointer', new=AsyncMock(return_value=SimpleNamespace(aget_tuple=AsyncMock(return_value=checkpoint)))), \
+             patch('app.core.checkpoint_helper.append_agent_reply', new=append_reply), \
+             patch('app.core.checkpoint_helper.append_session_messages', new=AsyncMock()):
+            response = await confirm_ticket_offer(TicketConfirmRequest(session_id='10003_confirm-race', confirmed=True), CurrentPlayer(user_id='10003'))
+        assert response.status == 'existing' and response.ticket_id == existing.ticket_id
+        assert '加急' in response.message and '加急' in append_reply.await_args.args[1]
+        assert store.list(player_uid='10003')[1] == 3
+        assert store.get(existing.ticket_id).followup_count == 1
+    finally:
+        ticket_visitor.reset(token)

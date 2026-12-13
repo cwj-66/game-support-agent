@@ -23,3 +23,11 @@
  .access-badge{display:none}.button,.filters button,.chapter-tab,.spacious-experience .chapter-tab{font-size:16px;min-height:48px}
  .filters{flex-wrap:wrap}.site-header .brand small{display:none}.agent-bottom>.button,.case-bottom>.button{max-width:100%;white-space:normal}
 }
+/* Narrow screens reserve an ordinary row for navigation, outside the content. */
+@media(max-width:800px){
+ .shell:has([data-presentation]) [data-carousel]{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
+ .shell:has([data-presentation]) [data-carousel]>*{grid-column:1/-1}
+ .shell:has([data-presentation]) .screen-arrow{position:static!important;inset:auto!important;transform:none!important;grid-column:auto;width:54px;height:54px;margin:18px 0;justify-self:start}
+ .shell:has([data-presentation]) .screen-arrow.next{justify-self:end}
+ .shell:has([data-presentation]) .screen-footer{padding-bottom:30px}
+}

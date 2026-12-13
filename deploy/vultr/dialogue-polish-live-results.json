@@ -1,0 +1,82 @@
+[
+  {
+    "question": "我现在的等级和累计充值是多少？",
+    "seconds": 3.969,
+    "response": "您目前的等级是45级，累计充值金额为 ¥1,280。",
+    "generation": {
+      "mode": "grounded_llm",
+      "model": "qwen3.8-max-0902"
+    },
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2081
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 99
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 1303
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    },
+    "deltas": 7
+  },
+  {
+    "question": "我现在的等级和累计充值是多少",
+    "seconds": 6.466,
+    "response": "根据此前查询到的账号信息，您目前的等级是45级，累计充值金额为 ¥1,280。",
+    "generation": {
+      "mode": "grounded_llm",
+      "model": "qwen3.8-max-0902"
+    },
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2246
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 1113
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [],
+      "source_count": 0
+    },
+    "deltas": 8
+  }
+]

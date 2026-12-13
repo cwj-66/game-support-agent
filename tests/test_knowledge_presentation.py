@@ -28,15 +28,16 @@ async def test_knowledge_polish_preserves_full_grounded_answer_and_uses_generati
     state = create_initial_state('s', '10001', '怎么获得宣传海报？')
     state['tool_calls'] = [{'tool': 'query_knowledge'}]
     answer = '完成活动世界任务后，从珍贵宝箱获得。'
-    state['metadata'] = {'knowledge_result': {'has_answer': True, 'answer': answer, 'source_quote': 'Obtained from a chest.', 'sources': []}}
+    state['metadata'] = {'knowledge_result': {'has_answer': True, 'answer': answer, 'source_quote': 'Obtained from a chest.', 'sources': [{'text': 'Obtained from a chest.'}]}}
     model = AsyncMock()
     model.ainvoke.return_value = AIMessage(content=answer + '如果还有其他游戏问题，也可以继续问我。')
     with patch('agent.nodes.generate.get_chat_model', return_value=model) as factory:
         result = await generate_response_node(state)
     factory.assert_called_once_with(model_name=get_settings().GENERATE_MODEL_NAME)
-    assert answer in model.ainvoke.call_args.args[0][-1].content
+    assert 'Obtained from a chest.' in model.ainvoke.call_args.args[0][1].content
+    assert model.ainvoke.call_args.args[0][-1].content == state['user_query']
     assert '其他游戏问题' in result['final_response']
-    assert result['metadata']['reply_generation']['mode'] == 'customer_service_polish'
+    assert result['metadata']['reply_generation']['mode'] == 'grounded_llm'
 @pytest.mark.asyncio
 async def test_failed_retrieval_candidate_cannot_leak_into_follow_up_models():
     import json

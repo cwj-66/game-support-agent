@@ -22,6 +22,23 @@ ESTIMATED_MAP = {
 }
 
 
+def existing_ticket_reply(ticket_id: str) -> str:
+    return f"您已有处理同一问题的工单 {ticket_id}，无需重复创建。这边已为您加急，并记录了本次催办，您可以在「我的工单」查看。"
+
+
+def expedite_existing_ticket(user_id: str, issue_type: str, description: str):
+    from app.services.demo_tickets import current_store
+    if store := current_store():
+        return store.existing(user_id, issue_type, description)
+    from app.repositories.database import list_tickets, update_ticket
+    from app.services.ticket_matching import same_issue
+    tickets, _ = list_tickets(player_uid=user_id, page_size=100)
+    for ticket in tickets:
+        if same_issue(ticket, issue_type, description):
+            return update_ticket(ticket.ticket_id, priority='P0')
+    return None
+
+
 def create_ticket_core(user_id: str, issue_type: str, description: str) -> dict:
     """创建工单：仅在数据库写入并读回工单后返回成功。"""
     title = TITLE_MAP.get(issue_type, "客服工单")
@@ -35,6 +52,7 @@ def create_ticket_core(user_id: str, issue_type: str, description: str) -> dict:
             title=title,
             description=description,
             priority=priority,
+            category=issue_type,
         )
         ticket_id = db_ticket.ticket_id
         if not ticket_id:
@@ -52,10 +70,31 @@ def create_ticket_core(user_id: str, issue_type: str, description: str) -> dict:
         "ticket_id": ticket_id,
         "user_id": user_id,
         "issue_type": issue_type,
-        "status": "submitted",
+        "status": "existing" if getattr(db_ticket, 'reused', False) is True else "submitted",
+        "message": existing_ticket_reply(ticket_id) if getattr(db_ticket, 'reused', False) is True else None,
         "estimated_response": estimated,
         "_health": {"ok": True, "confidence": 0.95, "message": None},
     }
+
+
+def check_appeal_tickets_core(user_id: str) -> dict:
+    """只读查询当前玩家的封禁申诉，保留访客隔离，不创建或催办工单。"""
+    from app.repositories.database import list_tickets
+    if not user_id:
+        return {'tickets': [], 'total': 0}
+    items = []
+    page = 1
+    while True:
+        tickets, total = list_tickets(player_uid=user_id, page=page, page_size=100)
+        for ticket in tickets:
+            if ticket.player_uid != user_id or ticket.category != 'account_ban':
+                continue
+            items.append({key: getattr(ticket, key) for key in
+                          ('ticket_id', 'title', 'status', 'priority', 'agent_reply', 'created_at')})
+        if not tickets or page * 100 >= total:
+            break
+        page += 1
+    return {'tickets': items, 'total': len(items)}
 
 
 def check_ticket_core(user_id: str, ticket_id: str = "") -> dict:
@@ -90,6 +129,7 @@ def check_ticket_core(user_id: str, ticket_id: str = "") -> dict:
             {
                 "ticket_id": t.ticket_id,
                 "title": t.title,
+                "category": t.category,
                 "status": t.status,
                 "priority": t.priority,
                 "created_at": t.created_at,

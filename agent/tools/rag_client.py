@@ -11,6 +11,9 @@ RAG 服务 HTTP 客户端
 """
 
 import logging
+import time
+from collections import OrderedDict
+from copy import deepcopy
 from typing import Any, Optional
 
 import httpx
@@ -35,6 +38,7 @@ class RAGClient:
         self.timeout = timeout if timeout is not None else settings.RAG_TIMEOUT_SECONDS
         self.api_key = api_key if api_key is not None else settings.RAG_API_KEY
         self._client: Optional[httpx.AsyncClient] = None
+        self._answers = OrderedDict()
 
     async def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -90,6 +94,13 @@ class RAGClient:
         """检索片段并在本侧生成答案，返回 {has_answer, answer, confidence, sources}。"""
         from agent.tools.knowledge_answer import answer_from_sources
 
+        key = (question.strip(), top_k, get_settings().REASONING_MODEL_NAME)
+        cached = self._answers.get(key)
+        if cached and cached[0] > time.monotonic():
+            self._answers.move_to_end(key)
+            return {**deepcopy(cached[1]), "cache_hit": True}
+        self._answers.pop(key, None)
+
         retrieved = await self.retrieve(question, top_k=top_k)
         if retrieved.get("error"):
             return {
@@ -110,11 +121,16 @@ class RAGClient:
                 "message": "知识库未找到相关内容",
             }
 
-        return await answer_from_sources(
+        result = await answer_from_sources(
             question,
             sources,
             max_score=float(retrieved.get("max_score", 0.0) or 0.0),
         )
+        if result.get('has_answer'):
+            self._answers[key] = (time.monotonic() + 300, deepcopy(result))
+            while len(self._answers) > 128:
+                self._answers.popitem(last=False)
+        return result
 
     async def health_check(self) -> dict:
         """检查 RAG 服务健康状态"""

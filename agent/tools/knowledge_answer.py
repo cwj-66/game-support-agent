@@ -50,6 +50,8 @@ QUOTE_FORMAT_INSTRUCTION = (
     "markdown tables, images, or formatting. Include the complete relevant prerequisite sentence when present, not merely an introductory sentence. Quote briefly.\n"
     "If the passages do NOT contain the answer, output <QUOTE></QUOTE> (empty).\n"
     "Then write your answer in <ANSWER> tags. "
+    "Also output <SUPPORTED>yes</SUPPORTED> only if the quoted passages directly answer the user's question; otherwise output <SUPPORTED>no</SUPPORTED>. "
+    "A passage merely mentioning the topic is not sufficient. For multiple non-adjacent excerpts, use separate <QUOTE> tags, each copied verbatim. "
     "You MUST close every tag: <QUOTE>...</QUOTE> and <ANSWER>...</ANSWER>."
 )
 
@@ -72,7 +74,8 @@ def _parse_quote_answer(raw_text: str) -> tuple[str, str]:
         r"<ANSWER>\s*(.*?)\s*</ANSWER>", raw_text, re.DOTALL | re.IGNORECASE
     )
     if quote_match and answer_match:
-        return quote_match.group(1).strip(), answer_match.group(1).strip()
+        quotes = re.findall(r"<QUOTE>\s*(.*?)\s*</QUOTE>", raw_text, re.DOTALL | re.IGNORECASE)
+        return "\n\n".join(q.strip() for q in quotes if q.strip()), answer_match.group(1).strip()
 
     loose_quote = re.search(
         r"<QUOTE>\s*(.+?)(?:</QUOTE>|$)", raw_text, re.DOTALL | re.IGNORECASE
@@ -105,12 +108,15 @@ def _quote_matches_source(quote: str, sources: list[dict[str, Any]]) -> bool:
     if not quote.strip():
         return False
     normalized_quote = re.sub(r"\s+", "", unicodedata.normalize("NFKC", quote))
-    return any(
+    if any(
         normalized_quote in re.sub(
             r"\s+", "", unicodedata.normalize("NFKC", str(src.get("text") or ""))
         )
         for src in sources
-    )
+    ):
+        return True
+    excerpts = [part.strip() for part in quote.split("\n\n") if part.strip()]
+    return len(excerpts) > 1 and all(_quote_matches_source(part, sources) for part in excerpts)
 
 
 async def answer_from_sources(
@@ -154,10 +160,16 @@ async def answer_from_sources(
     else:
         confidence = min(raw_confidence, 1.0)
 
+    relevant = bool(re.search(r"<SUPPORTED>\s*yes\s*</SUPPORTED>", str(raw_text), re.IGNORECASE))
+    # Rerank scores rank passages; they are not calibrated answer probabilities.
+    # Accept only a directly relevant extraction whose every quote exists in the source.
+    supported = bool(answer) and quote_supported and relevant
     return {
-        "has_answer": bool(answer) and quote_supported and confidence >= 0.3,
+        "has_answer": supported,
         "answer": answer if quote_supported else "",
         "confidence": confidence,
+        "retrieval_score": raw_confidence,
+        "evidence_status": "verified" if supported else "insufficient",
         "source_quote": source_quote if quote_supported else "",
         "sources": sources,
     }

@@ -127,6 +127,11 @@ def _build_chat_response(session_id: str, result: dict, start: float) -> ChatRes
         metadata={
             "execution_time_ms": int((time.perf_counter() - start) * 1000),
             "execution_trace": public_execution_trace(result),
+            "knowledge_evidence": {
+                "status": (result.get("metadata", {}).get("knowledge_result") or {}).get("evidence_status", "insufficient"),
+                "quote": (result.get("metadata", {}).get("knowledge_result") or {}).get("source_quote", "")
+                    if (result.get("metadata", {}).get("knowledge_result") or {}).get("has_answer") else "",
+            },
         },
     )
 
@@ -385,6 +390,7 @@ class TicketConfirmRequest(BaseModel):
 
 class TicketConfirmResponse(BaseModel):
     status: str
+    message: str | None = None
     ticket_id: str | None = None
     estimated_response: str | None = None
     issue_type: str | None = None
@@ -436,7 +442,8 @@ async def _confirm_ticket(request: TicketConfirmRequest, player: CurrentPlayer) 
         await append_session_messages(request.session_id, [], extra_state={"ticket_offer": ticket_offer})
         raise
     created = result.get("status") == "submitted" and bool(result.get("ticket_id"))
-    ticket_id = result.get("ticket_id") if created else None
+    existing = result.get('status') == 'existing' and bool(result.get('ticket_id'))
+    ticket_id = result.get("ticket_id") if created or existing else None
     estimated = result.get("estimated_response") if created else None
 
     tool_calls = channel_values.get("tool_calls", [])
@@ -455,7 +462,7 @@ async def _confirm_ticket(request: TicketConfirmRequest, player: CurrentPlayer) 
     if ticket_id:
         await append_agent_reply(
             request.session_id,
-            f"✅ 工单已创建！工单号：{ticket_id}，预计处理时间：{estimated}",
+            result['message'] if existing else f"✅ 工单已创建！工单号：{ticket_id}，预计处理时间：{estimated}",
             ticket_id=ticket_id,
             ticket_offer=None,
         )
@@ -463,7 +470,8 @@ async def _confirm_ticket(request: TicketConfirmRequest, player: CurrentPlayer) 
         await append_agent_reply(request.session_id, "工单创建失败，请稍后重试。", ticket_offer=ticket_offer)
 
     return TicketConfirmResponse(
-        status="created" if created else "failed",
+        status="existing" if existing else ("created" if created else "failed"),
+        message=result.get('message'),
         ticket_id=ticket_id,
         estimated_response=estimated,
         issue_type=ticket_offer.get("issue_type"),

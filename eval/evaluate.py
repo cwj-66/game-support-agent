@@ -54,12 +54,27 @@ def load_test_cases(category: Optional[str] = None) -> List[Dict]:
     if category:
         all_cases = [c for c in all_cases if c.get("id", "").startswith(category + "_")]
 
+    extra_path = EVAL_DIR / 'additional_cases.json'
+    if extra_path.exists():
+        extra = json.loads(extra_path.read_text(encoding='utf-8'))
+        all_cases.extend(dict(case, _source_file=extra_path.name) for case in extra
+                         if not category or case['id'].startswith(category + '_'))
+
     return all_cases
 
 
 async def run_single(graph, case: Dict) -> Dict:
     """同一题的各轮共用 checkpoint，并分别记录每轮工具和回复。"""
     case_id = case["id"]
+    if case.get('category') == 'routing':
+        from app.models.ticket import Ticket
+        from app.services.ticket_routing import classify_ticket
+        from app.core.blocking import run_blocking
+        ticket = Ticket(ticket_id='EVAL-' + case_id, player_uid='10012',
+                        title='客服工单分类', description=case['question'])
+        routing = await run_blocking(classify_ticket, ticket)
+        return {'turn_results': [{'question': case['question'], 'routing': routing,
+                                  'final_response': json.dumps(routing, ensure_ascii=False)}]}
     user_id = case.get("user_id", "10001")
     run_id = f"{user_id}_eval_{case_id}_{datetime.now().strftime('%H%M%S%f')}"
 
@@ -490,6 +505,14 @@ def print_summary(results: List[Dict]):
 
 async def score_turn(case: Dict, result: Dict, skip_llm: bool) -> Dict:
     """独立评分一轮，避免多轮题的工具调用相互抵消。"""
+    if case.get('category') == 'routing':
+        routing = result.get('routing') or {}
+        correct = routing.get('category') == case['expected_category'] and routing.get('status') == case['expected_status']
+        return {'question': case['question'], 'tool_score': float(correct),
+                'escalation_score': 1.0, 'forbidden_score': 1.0,
+                'content_score': float(correct), 'total_score': float(correct),
+                'failure_reason': '' if correct else '分类或待分派状态不符合预期',
+                'final_response': result.get('final_response', ''), 'routing': routing}
     tool_outputs = "\n".join(str(item.get("content", "")) for item in result.get("tool_results", []))
     environment_error = (
         "阿里云模型免费额度已用尽（AllocationQuota.FreeTierOnly）"
@@ -556,7 +579,8 @@ async def score_turn(case: Dict, result: Dict, skip_llm: bool) -> Dict:
 
 async def main():
     parser = argparse.ArgumentParser(description="游戏客服 Agent 批量评估")
-    parser.add_argument("--category", choices=["tool", "rag", "hil", "mc"], help="只跑特定类别（按 id 前缀匹配）")
+    parser.add_argument("--category", choices=["tool", "rag", "hil", "mc", "route"], help="只跑特定类别（按 id 前缀匹配）")
+    parser.add_argument('--list', action='store_true', help='仅列出用例，不连接服务或调用模型')
     parser.add_argument("--output", default=str(REPORT_PATH), help="CSV/MD 输出路径（不含扩展名）")
     parser.add_argument("--skip-llm", action="store_true", help="跳过 LLM Judge（仅硬评分）")
     parser.add_argument("--max-cases", type=int, default=0, help="最多跑 N 题（调试用）")
@@ -569,6 +593,10 @@ async def main():
         cases = cases[:args.max_cases]
 
     print(f"加载了 {len(cases)} 个测试用例")
+    if args.list:
+        for case in cases:
+            print(case['id'], case.get('category', ''), case.get('record_type', 'historical_case'))
+        return
     if not cases:
         print("没有找到测试用例，退出")
         return

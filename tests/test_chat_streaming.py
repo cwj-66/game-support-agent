@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import json
 from unittest.mock import patch, AsyncMock
 
 import pytest
@@ -20,7 +21,9 @@ async def test_chinese_answer_is_not_replaced_by_english_source_quote():
     with patch("agent.nodes.generate.get_chat_model", return_value=llm):
         result = await generate_response_node(state)
     assert result["final_response"] == answer
-    assert quote in llm.ainvoke.call_args.args[0][-1].content
+    evidence = json.loads(llm.ainvoke.call_args.args[0][1].content.split('\n', 1)[1])
+    assert evidence['tool_evidence'][0]['result']['verified_quote'] == quote
+    assert llm.ainvoke.call_args.args[0][-1].content == state['user_query']
     assert "客服" in llm.ainvoke.call_args.args[0][0].content
 
 
@@ -50,6 +53,7 @@ async def test_business_polish_receives_final_user_instruction_and_tool_facts():
         result = await generate_response_node(state)
     sent = llm.ainvoke.call_args.args[0]
     assert isinstance(sent[-1], HumanMessage)
-    assert "查询已经完成" in sent[-1].content
-    assert any(isinstance(m, ToolMessage) and '"banned"' in m.content for m in sent)
+    assert sent[-1].content == state['user_query']
+    assert '使用外挂' in sent[1].content
+    assert 'tool_evidence' in sent[1].content
     assert "外挂" in result["final_response"]

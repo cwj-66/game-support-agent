@@ -22,6 +22,8 @@ eval/report_*
 htmlcov/
 data/*.db
 data/*.db-*
+data/*.sqlite3
+data/*.sqlite3-*
 data/real_rag_raw/
 data/real_rag_processed/
 eval/results/

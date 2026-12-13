@@ -25,7 +25,12 @@ from app.services.idempotency import load_result, save_result, valid_request_id
 from app.services.rate_limit import enforce_chat_rate
 from app.services.session_lock import session_guard
 from app.services.turn_runner import execute_with_deadline, to_app_exception
+from app.services.demo_tickets import ticket_visitor
 from agent.tools import simplify_tool_context
+from app.services.ticket_routing import TEAMS, TEAM_BY_ID
+from app.repositories.database import save_ticket_routing
+from pydantic import BaseModel
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +61,7 @@ async def create_new_ticket(
     """创建新工单（player_uid 以 token 为准）"""
     await enforce_chat_rate(request, scope="ticket")
     key = valid_request_id(idempotency_key)
-    scope = f"ticket-create:{player.user_id}"
+    scope = f"ticket-create:{ticket_visitor.get() or 'live'}:{player.user_id}"
     if key is None:
         ticket = await run_blocking(
             create_ticket, player_uid=player.user_id, title=body.title,
@@ -87,7 +92,7 @@ async def submit_ticket(
 
     await enforce_chat_rate(request, scope="ticket")
     key = valid_request_id(idempotency_key)
-    scope = f"ticket-submit:{player.user_id}"
+    scope = f"ticket-submit:{ticket_visitor.get() or 'live'}:{player.user_id}"
 
     async with session_guard(f"{scope}:{key or uuid.uuid4().hex}") as guard:
         cached = await load_result(scope, key)
@@ -178,15 +183,19 @@ async def list_all_tickets(
     player_uid: Optional[str] = Query(default=None, description="按玩家 UID 筛选"),
     page: int = Query(default=1, ge=1, description="页码"),
     page_size: int = Query(default=20, ge=1, le=100, description="每页数量"),
+    queue: Optional[str] = Query(default=None, description="客服队列；unassigned 为待分派"),
     _token: str = Depends(require_reviewer_token),
 ):
     """从数据库列出全部工单，不限玩家。"""
+    if queue and queue not in TEAM_BY_ID and queue != 'unassigned':
+        raise HTTPException(status_code=422, detail='未知客服队列')
     tickets, total = await run_blocking(
         list_tickets,
         status=status,
         player_uid=player_uid or None,
         page=page,
         page_size=page_size,
+        **({'queue': queue} if queue else {}),
     )
     tickets = [_simplify_ticket_tool_context(t) for t in tickets]
     return TicketListResponse(
@@ -195,6 +204,32 @@ async def list_all_tickets(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get('/ticket/queues', summary='客服队列与职责')
+async def ticket_queues(_token: str = Depends(require_reviewer_token)):
+    return {'teams': TEAMS}
+
+
+class AssignTicketRequest(BaseModel):
+    category: str
+
+
+@router.post('/ticket/admin/{ticket_id}/assign', response_model=Ticket, summary='人工确认或调整分派')
+async def assign_ticket(ticket_id: str, body: AssignTicketRequest,
+                        _token: str = Depends(require_reviewer_token)):
+    if body.category not in TEAM_BY_ID:
+        raise HTTPException(status_code=422, detail='未知客服队列')
+    ticket = await run_blocking(get_ticket, ticket_id)
+    if ticket is None:
+        raise HTTPException(status_code=404, detail='工单不存在')
+    team = TEAM_BY_ID[body.category]
+    routing = {'status': 'assigned', 'category': team['id'], 'assignee_id': team['agent_id'],
+               'reason': '客服在工作台人工确认分派。', 'confidence': None, 'model': None,
+               'method': 'manual', 'classified_at': datetime.now(timezone.utc).isoformat(),
+               'previous': {k: v for k, v in (ticket.routing or {}).items() if k != 'previous'}}
+    await run_blocking(save_ticket_routing, ticket_id, routing)
+    return ticket.model_copy(update={'routing': routing})
 
 
 @router.get("/ticket/admin/{ticket_id}", response_model=Ticket, summary="工单详情（客服）")

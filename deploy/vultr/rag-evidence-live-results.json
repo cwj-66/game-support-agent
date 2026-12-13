@@ -1,0 +1,104 @@
+[
+  {
+    "question": "「黑珍珠」宣传海报怎么获得？",
+    "seconds": 17.021,
+    "response": "根据知识库记载，「黑珍珠」宣传海报可以通过开启琉形蜃境（Veluriyam Mirage）中的一个珍贵宝箱获得。\n\n该宝箱需要在「秘密夏日乐园」（Secret Summer Paradise）活动中完成世界任务「黑珍珠与吞噬一切的克拉肯」（The Black Nacre and the All-Devouring Kraken）后才会开放，此任务属于活动篇章「Daiya's Three-Day Reverie」。\n\n如果还有其他游戏问题，也可以继续问我。",
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 3967
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 9082
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 3287
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "query_knowledge",
+          "label": "检索知识库",
+          "status": "completed"
+        }
+      ],
+      "source_count": 3
+    },
+    "evidence": {
+      "status": "verified",
+      "quote": "Obtained from a Precious Chest in the Veluriyam Mirage that is available after completing Event World Quest *The Black Nacre and the All-Devouring Kraken* in Secret Summer Paradise: Daiya's Three-Day Reverie."
+    }
+  },
+  {
+    "question": "我的账号为什么被封？",
+    "seconds": 7.359,
+    "response": "您好！关于您询问的账号封禁问题，我已经为您查询了相关数据。\n\n目前您的账号状态为**已封禁（banned）**，具体的封禁原因是：**使用外挂程序，违反了用户协议第3.2条**。\n\n以上是根据系统核实到的客观数据，请您知悉。如果您对封禁原因有疑问或需要进一步了解申诉流程，请点按钮确认，我会为您整理工单并转交人工客服进行后续处理。\n\n如果还有其他游戏问题，也可以继续问我。",
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2000
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 294
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 1493
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 2983
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    },
+    "evidence": {
+      "status": "insufficient",
+      "quote": ""
+    }
+  }
+]

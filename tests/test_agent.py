@@ -59,15 +59,21 @@ async def test_knowledge_error_does_not_propose_ticket_or_human():
     ]
     state["metadata"] = {"knowledge_result": {"has_answer": False, "error": "quota"}}
 
-    with patch("agent.nodes.reasoning._build_llm_from_settings") as llm:
+    model = MagicMock()
+    model.bind_tools.return_value = model
+    model.ainvoke = AsyncMock(return_value=AIMessage(content='证据查询失败，说明限制。'))
+    with patch('agent.nodes.reasoning._build_llm_from_settings', return_value=model), patch('agent.nodes.reasoning.get_all_tools', return_value=[]):
         decision = await reasoning_node(state)
-    assert llm.call_count == 0
-    assert not decision["messages"][0].tool_calls
-    assert "查询暂时失败" in decision["messages"][0].content
-
-    state.update(decision)
-    response = await generate_response_node(state)
-    assert response["final_response"] == decision["messages"][0].content
+    model.ainvoke.assert_awaited_once()
+    assert not decision['messages'][0].tool_calls
+    assert not decision.get('ticket_offer') and not decision.get('human_offer')
+    state['messages'] += decision['messages']
+    model.ainvoke.return_value = AIMessage(content='抱歉，知识查询暂时未能完成，请稍后再试。')
+    with patch('agent.nodes.generate.get_chat_model', return_value=model):
+        response = await generate_response_node(state)
+    assert response['metadata']['reply_generation']['mode'] == 'grounded_llm'
+    assert response['final_response'] == '抱歉，知识查询暂时未能完成，请稍后再试。'
+    assert 'quota' in model.ainvoke.call_args.args[0][1].content
 
 
 @pytest.mark.asyncio
@@ -90,8 +96,8 @@ async def test_knowledge_polish_receives_only_verified_facts():
     with patch("agent.nodes.generate.get_chat_model", return_value=llm):
         response = await generate_response_node(state)
     assert quote in response["final_response"]
-    assert "还可通过邮箱领取" not in llm.ainvoke.call_args.args[0][-1].content
-    assert quote in llm.ainvoke.call_args.args[0][-1].content
+    assert "还可通过邮箱领取" not in llm.ainvoke.call_args.args[0][1].content
+    assert quote in llm.ainvoke.call_args.args[0][1].content
 
 
 def test_pdf_line_wrap_does_not_reject_real_quote():
@@ -120,12 +126,14 @@ async def test_pending_ticket_keeps_database_status():
             name="check_ticket", tool_call_id="call_1",
         ),
     ]
-    with patch("agent.nodes.generate.get_chat_model") as llm:
+    model = AsyncMock()
+    model.ainvoke.return_value = AIMessage(content='工单 TK-20260528-6001 当前待处理，尚无客服回复。')
+    with patch('agent.nodes.generate.get_chat_model', return_value=model):
         result = await generate_response_node(state)
-    assert llm.call_count == 0
-    assert "待处理" in result["final_response"]
-    assert "处理中" not in result["final_response"]
-    assert "尚无客服回复" in result["final_response"]
+    model.ainvoke.assert_awaited_once()
+    assert '待处理' in result['final_response'] and '处理中' not in result['final_response']
+    packet = json.loads(model.ainvoke.call_args.args[0][1].content.split('\n',1)[1])
+    assert packet['tool_evidence'][0]['result']['data']['tickets'][0]['status'] == '待处理'
 
 
 @pytest.mark.asyncio
@@ -389,9 +397,12 @@ class TestAgentNodes:
 
         state = create_initial_state("test", "test_uid_001", "测试")
 
-        result = await generate_response_node(state)
-
-        assert result["final_response"] == "抱歉，我暂时无法回答这个问题，建议联系人工客服。"
+        model = AsyncMock()
+        model.ainvoke.side_effect = ValueError('model unavailable')
+        with patch('agent.nodes.generate.get_chat_model', return_value=model):
+            result = await generate_response_node(state)
+        assert result['final_response'] == '抱歉，回复服务暂时不可用，请稍后重试。'
+        assert result['metadata']['reply_generation']['mode'] == 'service_unavailable'
 
     @pytest.mark.asyncio
     async def test_finish_node(self):

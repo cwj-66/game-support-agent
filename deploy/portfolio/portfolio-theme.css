@@ -1,0 +1,338 @@
+:root {
+  color-scheme: light;
+  --color-bg: #F4F4F2;
+  --color-text-primary: #121214;
+  --color-text-body: #4A4A50;
+  --color-text-secondary: #62626A;
+  --color-accent: #FF3E3E;
+  --color-surface: #E9E9E6;
+  --color-border: #DEDEDC;
+  --color-button-text: #F4F4F2;
+  --color-overlay: rgb(18 18 20 / 78%);
+
+  --bg: var(--color-bg);
+  --canvas: var(--color-bg);
+  --paper: var(--color-surface);
+  --surface: var(--color-surface);
+  --white: var(--color-surface);
+  --soft: var(--color-surface);
+  --accent-soft: var(--color-surface);
+  --ink: var(--color-text-primary);
+  --text: var(--color-text-body);
+  --muted: var(--color-text-secondary);
+  --subtle: var(--color-text-secondary);
+  --line: var(--color-border);
+  --accent: var(--color-accent);
+  --green: var(--color-accent);
+  --blue: var(--color-accent);
+  --case-blue: var(--color-accent);
+  --case-navy: var(--color-text-primary);
+  --case-soft: var(--color-surface);
+  --gold: var(--color-accent);
+  --amber: var(--color-text-secondary);
+  --success: var(--color-text-secondary);
+  --warning: var(--color-text-secondary);
+  --danger: var(--color-accent);
+}
+
+html,
+body,
+.login-page {
+  background: var(--color-bg);
+  color: var(--color-text-body);
+}
+
+h1, h2, h3, h4, h5, h6,
+strong, b,
+.brand,
+.project-copy h2,
+.case-hero h1,
+.case-summary dd,
+.case-stats dd,
+.detail-meta strong,
+.section-label,
+.report-heading {
+  color: var(--color-text-primary);
+}
+
+p, li, dd, td,
+.hero-intro,
+.case-lead,
+.project-copy p,
+.card p,
+.feature p,
+.explain-panel p,
+.protection-grid p {
+  color: var(--color-text-body);
+}
+
+small,
+.note,
+.muted,
+.eyebrow,
+.kicker,
+.label,
+.hero-note,
+.case-small,
+.breadcrumb,
+.footer,
+.site-footer,
+.project-note,
+.preview-label,
+.art-caption,
+.diagram-caption,
+figcaption,
+.metric span,
+.hero-meta dt {
+  color: var(--color-text-secondary);
+}
+
+.card,
+.feature,
+.evidence-card,
+.evidence-panel,
+.explain-panel,
+.demo-window,
+.screen,
+.table-wrap,
+.data-table-wrap,
+.tech-wrap,
+.project-card,
+.case-summary,
+.case-principle,
+.case-bottom,
+.empty-state,
+dialog,
+.preview-window,
+.bubble.agent,
+.report-summary div,
+.intro-equation {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+th,
+.data-table th,
+.tech-table th,
+.report-summary div,
+.tags span,
+.tag,
+.intro-step-role {
+  background: var(--color-bg);
+  color: var(--color-text-body);
+  border-color: var(--color-border);
+}
+
+.button,
+.button.primary,
+.button.primary-cta,
+.btn-primary,
+.dialog-heading button {
+  background: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+  color: var(--color-button-text);
+}
+
+.button:hover,
+.button.primary:hover,
+.button.primary-cta:hover,
+.btn-primary:hover,
+.dialog-heading button:hover {
+  background: var(--color-text-primary);
+  border-color: var(--color-accent);
+  color: var(--color-button-text);
+}
+
+.button.secondary,
+.button.outline,
+.btn-secondary,
+.logout-button,
+.text-button,
+#zoom-close {
+  background: var(--color-bg);
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.button.secondary:hover,
+.button.outline:hover,
+.btn-secondary:hover,
+.logout-button:hover,
+.text-button:hover,
+#zoom-close:hover {
+  background: var(--color-surface);
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+
+.button:disabled,
+button:disabled {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+a:hover,
+.back,
+.home-return,
+#original-image-link,
+.milestone time,
+.intro-limit-ticks,
+.project-order,
+.index,
+.section-index,
+.fact,
+.hypothesis,
+.text-link,
+.case-footer a {
+  color: var(--color-text-primary);
+}
+
+dt,
+.case-story span:not(.dot):not(.live-dot) {
+  color: var(--color-text-secondary);
+}
+
+.brand-mark,
+.return-entry--primary {
+  background: var(--color-text-primary);
+  color: var(--color-button-text);
+}
+
+.return-entry--primary:hover {
+  background: var(--color-text-primary);
+  color: var(--color-button-text);
+  border-color: var(--color-accent);
+}
+
+.metric strong,
+.metric-row strong,
+.metric-row b,
+.capacity-numbers b,
+.test-results b,
+.intro-equation-result strong,
+.intro-max,
+.evidence-pill,
+.status-note {
+  color: var(--color-text-primary);
+}
+
+:focus-visible {
+  outline-color: var(--color-accent);
+}
+
+::selection {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+input,
+textarea,
+select,
+.password-field input {
+  background: var(--color-bg);
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-text-secondary);
+}
+
+dialog::backdrop {
+  background: var(--color-overlay);
+}
+
+.project-preview,
+.loading-preview,
+.journey,
+.filters,
+.case-bottom {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.project-card,
+.preview-window,
+.demo-window,
+.screen,
+.evidence-card {
+  box-shadow: none;
+}
+
+.failure,
+.quality-case {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.failure-chain div,
+.quality-case-grid article {
+  background: var(--color-bg);
+  border-color: var(--color-border);
+}
+
+.zoom-open > span {
+  background: var(--color-text-primary);
+  color: var(--color-button-text);
+}
+
+.window-bar,
+.workflow li,
+.metrics article,
+.sample,
+.gallery-panel,
+.gallery-panel figure,
+.hero-visual,
+.image-button,
+.zoom-header,
+.highlight-row,
+caption,
+.limits,
+.metric-caution {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.case-nav {
+  background: var(--color-bg);
+}
+
+.gallery-tabs button[aria-selected="true"] {
+  background: var(--color-text-primary);
+  border-color: var(--color-text-primary);
+  color: var(--color-button-text);
+}
+
+.gallery-tabs button:not([aria-selected="true"]),
+.copy-button,
+.zoom-header button {
+  background: var(--color-bg);
+  border-color: var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.workflow span {
+  color: var(--color-text-primary);
+}
+
+.case-summary dt,
+.case-stats dt {
+  color: var(--color-text-secondary);
+}
+
+.case-summary dd,
+.case-security b {
+  color: var(--color-text-primary);
+}
+
+.case-security {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.case-security p,
+.case-security > span {
+  color: var(--color-text-body);
+}

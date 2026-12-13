@@ -19,6 +19,11 @@ CREATE DATABASE IF NOT EXISTS game_support
 
 USE game_support;
 
+CREATE TABLE IF NOT EXISTS ticket_routing (
+    ticket_id VARCHAR(64) PRIMARY KEY,
+    payload JSON NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 SET NAMES utf8mb4;
 SET character_set_client = utf8mb4;
 SET character_set_connection = utf8mb4;
@@ -119,8 +124,8 @@ INSERT INTO support_tickets
 VALUES
     ('TK-20260501-1001', '10001', '充值未到账', '昨天充了648元原石没到账', 'payment', 'P1', 'resolved', '已补发，请查收邮件', '10001_sess_001', '2026-05-01 10:00:00', '2026-05-01 11:30:00'),
     ('TK-20260510-1002', '10001', '账号异地登录提醒', '收到异地登录短信是否正常', 'other', 'P2', 'resolved', '建议修改密码并开启二次验证', '10001_sess_002', '2026-05-10 14:20:00', '2026-05-10 14:45:00'),
-    ('TK-20260410-2001', '10002', '申请解封', '我没有使用外挂，请核实', 'account_ban', 'P0', 'escalated', NULL, '10002_sess_001', '2026-04-10 19:00:00', NULL),
-    ('TK-20260520-3001', '10003', '充值异常核实', '5000元充值显示异常', 'payment', 'P0', 'processing', '正在与支付渠道核实', '10003_sess_001', '2026-05-20 15:00:00', NULL),
+    ('TK-20261001-2001', '10002', '申请解封', '我没有使用外挂，请核实', 'account_ban', 'P0', 'escalated', NULL, '10002_sess_001', '2026-10-01 19:00:00', NULL),
+    ('TK-20261003-3001', '10003', '充值异常核实', '5000元充值显示异常', 'payment', 'P0', 'processing', '正在与支付渠道核实', '10003_sess_001', '2026-10-03 15:00:00', NULL),
     ('TK-20260528-6001', '10006', '活动奖励未发放', '完成活动未收到奖励', 'bug', 'P2', 'pending', NULL, '10006_sess_001', '2026-05-28 23:00:00', NULL),
     ('TK-20260529-9001', '10009', '大额充值风控', '9999元充值被拦截', 'payment', 'P0', 'processing', NULL, '10009_sess_001', '2026-05-29 08:30:00', NULL),
     ('TK-20260515-1501', '10015', '如何获得角色', '新手不知道如何抽卡', 'other', 'P2', 'resolved', '可在祈愿界面使用原石抽取', '10015_sess_001', '2026-05-15 10:00:00', '2026-05-15 10:05:00')
@@ -156,3 +161,4 @@ VALUES
 ON DUPLICATE KEY UPDATE
     title=VALUES(title), description=VALUES(description), agent_reply=VALUES(agent_reply);
 COMMIT;
+

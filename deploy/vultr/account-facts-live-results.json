@@ -1,0 +1,158 @@
+[
+  {
+    "question": "我的等级和VIP是多少？",
+    "seconds": 0.95,
+    "response": "账号记录显示，您的当前等级为 52 级，VIP 等级为 VIP3。\n当前账号状态为充值异常。\n您已有「充值异常核实」工单 TK-20261003-3001，当前为处理中，优先级 P0。\n该工单的客服回复：正在与支付渠道核实\n您已有「历史充值订单补单完成」工单 TK-DEMO-DONE-10003，当前为已解决，优先级 P1。\n该工单的客服回复：已核实历史订单并完成补单，玩家已确认到账；当前的新充值异常仍在另一个工单中核实。\n您希望查看这张工单的进展，还是补充充值凭证？",
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 2
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 506
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        },
+        {
+          "name": "check_ticket",
+          "label": "查询工单",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  },
+  {
+    "question": "充值了648怎么没到账",
+    "seconds": 1.218,
+    "response": "账号记录中的累计充值为 ¥5,000，这是累计金额，不是某一笔订单金额。\n账号记录的充值异常说明是：充值订单已支付但未到账，正在核实支付渠道记录。\n您提到的 648 元是您提供的信息；当前账号查询未提供这笔订单的明细，暂不能确认该笔金额、支付状态或到账情况。\n当前账号状态为充值异常。\n您已有「充值异常核实」工单 TK-20261003-3001，当前为处理中，优先级 P0。\n该工单的客服回复：正在与支付渠道核实\n您已有「历史充值订单补单完成」工单 TK-DEMO-DONE-10003，当前为已解决，优先级 P1。\n该工单的客服回复：已核实历史订单并完成补单，玩家已确认到账；当前的新充值异常仍在另一个工单中核实。\n您希望查看这张工单的进展，还是补充充值凭证？",
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 96
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        },
+        {
+          "name": "check_ticket",
+          "label": "查询工单",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  },
+  {
+    "question": "我的等级是多少？",
+    "seconds": 0.437,
+    "response": "账号记录显示，您的当前等级为 52 级。\n当前账号状态为充值异常。\n您已有「充值异常核实」工单 TK-20261003-3001，当前为处理中，优先级 P0。\n该工单的客服回复：正在与支付渠道核实\n您已有「历史充值订单补单完成」工单 TK-DEMO-DONE-10003，当前为已解决，优先级 P1。\n该工单的客服回复：已核实历史订单并完成补单，玩家已确认到账；当前的新充值异常仍在另一个工单中核实。\n您希望查看这张工单的进展，还是补充充值凭证？",
+    "trace": {
+      "stages": [
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "tool_exec",
+          "label": "执行工具",
+          "status": "completed",
+          "duration_ms": 104
+        },
+        {
+          "name": "reasoning",
+          "label": "分析请求",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "generate",
+          "label": "组织回复",
+          "status": "completed",
+          "duration_ms": 0
+        },
+        {
+          "name": "finish",
+          "label": "完成回复",
+          "status": "completed",
+          "duration_ms": 0
+        }
+      ],
+      "tools": [
+        {
+          "name": "lookup_account",
+          "label": "查询账号",
+          "status": "completed"
+        },
+        {
+          "name": "check_ticket",
+          "label": "查询工单",
+          "status": "completed"
+        }
+      ],
+      "source_count": 0
+    }
+  }
+]

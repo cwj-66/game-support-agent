@@ -44,6 +44,10 @@ class Ticket(BaseModel):
     interrupt_reason: Optional[str] = Field(default=None, description="转人工原因")
     tool_context: Optional[str] = Field(default=None, description="工具调用上下文（JSON）")
     session_id: Optional[str] = Field(default=None, description="关联的Agent会话ID")
+    followup_count: int = 0
+    expedited_at: Optional[str] = None
+    reused: bool = False
+    routing: Optional[dict] = Field(default=None, description="建单后分类、专属队列及分派依据；空值表示尚未分类")
     created_at: str = Field(default_factory=lambda: datetime.now().isoformat())
     resolved_at: Optional[str] = None
 

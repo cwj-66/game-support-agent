@@ -1,6 +1,6 @@
 # Vultr 独立部署（当前使用）
 
-网站：https://chenwj.click/。服务器 IP：45.77.24.56。
+网站：https://chenwj.click/。服务器 IP：207.246.102.158（2026-10-26 更新）。连接该地址使用用户已有 `~/.ssh/known_hosts` 中的已验证记录；旧IP的专用主机密钥记录保持不变。
 
 访问路径：浏览器 → 服务器 Nginx HTTPS → 独立作品集服务（15176）/ Docker 前端（15177）→ Agent、MCP、RAG → MySQL、Qdrant、Redis。
 网站不再依赖本机 Docker 或反向 SSH 隧道。原隧道脚本仅保留作历史方案。
