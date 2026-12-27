@@ -28,7 +28,8 @@ def _shared_http_client() -> httpx.AsyncClient:
         _bound_loop = loop
         _http_client = httpx.AsyncClient(
             timeout=httpx.Timeout(s.LLM_READ_TIMEOUT_SECONDS, connect=s.LLM_CONNECT_TIMEOUT_SECONDS),
-            limits=httpx.Limits(max_connections=s.LLM_MAX_CONNECTIONS, max_keepalive_connections=s.LLM_MAX_CONNECTIONS),
+            limits=httpx.Limits(max_connections=s.LLM_MAX_CONNECTIONS, max_keepalive_connections=s.LLM_MAX_CONNECTIONS,
+                                keepalive_expiry=s.LLM_KEEPALIVE_SECONDS),
         )
     return _http_client
 

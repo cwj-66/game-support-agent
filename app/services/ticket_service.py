@@ -23,23 +23,27 @@ ESTIMATED_MAP = {
 
 
 def existing_ticket_reply(ticket_id: str) -> str:
-    return f"您已有处理同一问题的工单 {ticket_id}，无需重复创建。这边已为您加急，并记录了本次催办，您可以在「我的工单」查看。"
+    return f"这个问题已有工单 {ticket_id}，已为您加急。"
+
+
+def find_existing_ticket(user_id: str, issue_type: str, description: str):
+    """只查不改：同一问题是否已有工单。"""
+    from app.repositories.database import list_tickets
+    from app.services.ticket_matching import same_issue
+    tickets, _ = list_tickets(player_uid=user_id, page_size=100)
+    return next((ticket for ticket in tickets if same_issue(ticket, issue_type, description)), None)
 
 
 def expedite_existing_ticket(user_id: str, issue_type: str, description: str):
     from app.services.demo_tickets import current_store
     if store := current_store():
         return store.existing(user_id, issue_type, description)
-    from app.repositories.database import list_tickets, update_ticket
-    from app.services.ticket_matching import same_issue
-    tickets, _ = list_tickets(player_uid=user_id, page_size=100)
-    for ticket in tickets:
-        if same_issue(ticket, issue_type, description):
-            return update_ticket(ticket.ticket_id, priority='P0')
-    return None
+    from app.repositories.database import update_ticket
+    ticket = find_existing_ticket(user_id, issue_type, description)
+    return update_ticket(ticket.ticket_id, priority='P0') if ticket else None
 
 
-def create_ticket_core(user_id: str, issue_type: str, description: str) -> dict:
+def create_ticket_core(user_id: str, issue_type: str, description: str, request_key: str | None = None) -> dict:
     """创建工单：仅在数据库写入并读回工单后返回成功。"""
     title = TITLE_MAP.get(issue_type, "客服工单")
     priority = PRIORITY_MAP.get(issue_type, "P2")
@@ -53,6 +57,7 @@ def create_ticket_core(user_id: str, issue_type: str, description: str) -> dict:
             description=description,
             priority=priority,
             category=issue_type,
+            **({"request_key": request_key} if request_key else {}),
         )
         ticket_id = db_ticket.ticket_id
         if not ticket_id:

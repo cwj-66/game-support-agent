@@ -34,8 +34,7 @@ async def test_confirm_ticket_reports_database_failure():
     assert response.ticket_id is None
     assert response.estimated_response is None
     assert "创建失败" in append_reply.await_args.args[1]
-    # 建单前先消费待确认状态，失败后恢复，允许玩家再次确认
-    assert append_state.await_args.kwargs["extra_state"] == {"ticket_offer": None}
+    append_state.assert_not_awaited()
     assert append_reply.await_args.kwargs["ticket_offer"] == {"issue_type": "payment", "summary": "未到账"}
 
 

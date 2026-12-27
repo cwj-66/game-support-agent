@@ -54,7 +54,8 @@ def load_test_cases(category: Optional[str] = None) -> List[Dict]:
     if category:
         all_cases = [c for c in all_cases if c.get("id", "").startswith(category + "_")]
 
-    extra_path = EVAL_DIR / 'additional_cases.json'
+    # 「待改进问题」导出的题单独跑（--category imp），不混进固定的 100 题。
+    extra_path = EVAL_DIR / ('improvements.json' if category == 'imp' else 'additional_cases.json')
     if extra_path.exists():
         extra = json.loads(extra_path.read_text(encoding='utf-8'))
         all_cases.extend(dict(case, _source_file=extra_path.name) for case in extra
@@ -322,10 +323,12 @@ async def _try_llm_judge(messages: List[Dict]) -> Optional[Dict]:
             messages=messages,
             max_tokens=1024,
             temperature=0,
+            # 思考内容会占满 max_tokens，导致没有评分 JSON
+            extra_body={"thinking": {"type": "disabled"}},
         )
         return _parse_judge_response(resp.choices[0].message.content)
     except Exception as e:
-        logger.debug("LLM Judge 调用失败: %s", e)
+        logger.warning("LLM Judge 调用失败，本题改用关键词匹配评分: %s", type(e).__name__)
         return None
 
 
@@ -579,7 +582,7 @@ async def score_turn(case: Dict, result: Dict, skip_llm: bool) -> Dict:
 
 async def main():
     parser = argparse.ArgumentParser(description="游戏客服 Agent 批量评估")
-    parser.add_argument("--category", choices=["tool", "rag", "hil", "mc", "route"], help="只跑特定类别（按 id 前缀匹配）")
+    parser.add_argument("--category", choices=["tool", "rag", "hil", "mc", "route", "imp"], help="只跑特定类别（按 id 前缀匹配）")
     parser.add_argument('--list', action='store_true', help='仅列出用例，不连接服务或调用模型')
     parser.add_argument("--output", default=str(REPORT_PATH), help="CSV/MD 输出路径（不含扩展名）")
     parser.add_argument("--skip-llm", action="store_true", help="跳过 LLM Judge（仅硬评分）")

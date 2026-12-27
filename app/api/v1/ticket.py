@@ -75,6 +75,7 @@ async def create_new_ticket(
         ticket = await run_blocking(
             create_ticket, player_uid=player.user_id, title=body.title,
             description=body.description, priority=body.priority,
+            request_key=f"{scope}:{key}",
         )
         await save_result(scope, key, ticket.model_dump())
         return _simplify_ticket_tool_context(ticket)
@@ -106,6 +107,7 @@ async def submit_ticket(
             ticket = await run_blocking(
                 create_ticket, player_uid=player.user_id, title=body.title,
                 description=body.description, priority=body.priority,
+                request_key=f"{scope}:{key}" if key else None,
             )
             session_id = f"ticket_{ticket.ticket_id}"
             result = await execute_with_deadline(
@@ -136,9 +138,12 @@ async def submit_ticket(
                 "session_id": session_id,
             }
         else:
+            current = await run_blocking(get_ticket, ticket.ticket_id)
+            if current is None:
+                raise HTTPException(status_code=503, detail="工单暂时无法读取，请稍后重试")
             payload = {
                 "ticket_id": ticket.ticket_id,
-                "status": "resolved",
+                "status": current.status,
                 "agent_reply": final_response,
             }
         await save_result(scope, key, payload)
@@ -271,12 +276,16 @@ async def update_ticket_detail(
     updated = await run_blocking(
         update_ticket,
         ticket_id,
+        expected_status=body.expected_status,
+        expected_reply=body.expected_reply,
         status=body.status,
         agent_reply=body.agent_reply,
         category=body.category,
         reviewer_id=body.reviewer_id,
         human_reviewed=True,
     )
+    if updated is None and body.expected_status is not None:
+        raise HTTPException(status_code=409, detail="工单已被修改，请重新打开后再保存")
     if updated is None:
         raise HTTPException(status_code=500, detail="更新工单失败")
     return _simplify_ticket_tool_context(updated)

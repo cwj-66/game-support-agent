@@ -1,0 +1,108 @@
+.request-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--state-color, var(--text));
+  white-space: nowrap;
+}
+.request-status .anticon { font-size: 15px; }
+.state-processing { --state-color: var(--accent-hover); --state-bg: var(--accent-soft); }
+.state-resolved { --state-color: var(--ok); --state-bg: var(--ok-soft); }
+.state-pending { --state-color: var(--warn); --state-bg: var(--warn-soft); }
+.state-escalated { --state-color: var(--danger); --state-bg: var(--danger-soft); }
+
+/* The refraction layer sits behind the select and its portal, never behind the article. */
+.glass-select, .filter-popover {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 22px;
+  box-shadow: 0 1px 3px #243c661a, 0 0 0 1px #263f6514;
+}
+.glass-select { transition: transform 320ms cubic-bezier(.18,.8,.22,1.24), box-shadow 160ms; }
+.glass-select .ant-select {
+  padding-inline: 15px;
+  gap: 6px;
+  cursor: pointer;
+  width: 100%;
+  height: 38px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.glass-select .ant-select-suffix { color: var(--muted); font-size: 11px; transition: transform 170ms var(--ease-out); }
+.glass-select[data-active=true] .ant-select { color: var(--accent-hover); }
+.glass-select .ant-select.ant-select-focused { outline: none !important; }
+.glass-select .ant-select-open .ant-select-suffix { transform: rotate(180deg); }
+.glass-select .ant-select.ant-select-open .ant-select-content { opacity: 1; }
+.glass-select:has(:focus-visible) { outline: 2px solid #6c85df; outline-offset: 0; }
+.glass-select:active { transform: scale(1.035); transition-duration: 90ms; }
+.tickets-filter-popup.ant-select-dropdown {
+  overflow: visible;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  transform-origin: top right;
+}
+.filter-popover {
+  padding: 7px;
+  border-radius: 22px;
+  box-shadow: 0 22px 48px -15px #12295145, 0 3px 8px #182c4d16, 0 0 0 1px #25365814;
+}
+.filter-lens, .filter-lens > span {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+/* Keep frosting on a separate layer. A browser can accept the SVG filter
+   syntax yet skip every operation in that filter chain. */
+.filter-lens .lg__label {
+  background: linear-gradient(150deg, #ffffffa6, #f9fbff72 24%, #f6faff5c 67%, #e8f1ff72 93%, #ffffffbd);
+  -webkit-backdrop-filter: blur(7px) saturate(160%);
+  backdrop-filter: blur(7px) saturate(160%);
+  box-shadow: inset 0 1.5px 2px #ffffffc7, inset 0 -2px 4px #3654821a, inset 0 -1px 2px white;
+}
+.filter-lens .lg__rim {
+  padding: 1.5px;
+  background: linear-gradient(140deg, white, #ffffff36 39%, #94a5c52e 64%, #fff 92%);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.glass-select[data-active=true] .lg__label { background-color: #c6d7ffbe; }
+.filter-popover .ant-select-item-option {
+  align-items: center;
+  min-height: 44px;
+  border-radius: 14px;
+  padding-inline: 13px;
+}
+.filter-popover .request-status { font-size: 14px; color: var(--ink); gap: 11px; }
+.filter-popover .request-status .anticon { color: var(--state-color, var(--muted)); }
+.filter-popover .ant-select-item-option.ant-select-item-option-active { background: #2237690b; }
+.tickets-filter-popup .filter-popover .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background: #ffffffc7;
+  box-shadow: 0 1px 4px #172c581a, inset 0 1px 1px white;
+}
+.filter-popover .ant-select-item-option-selected .request-status { font-weight: 600; }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .filter-lens .lg__label { background: var(--sheet); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .filter-lens .lg__label, .filter-lens .lg__warp {
+    background: white !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none !important;
+  }
+  .filter-lens .lg__rim { display: none; }
+}
+
+.tickets-filter { width: 136px; }
+@media (hover: hover) and (pointer: fine) {
+  .glass-select:hover:not(:focus-within) { box-shadow: 0 2px 6px #243c661a, 0 0 0 1px #a2aec3; }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .glass-select .ant-select { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-select:active { transform: none; }
+}

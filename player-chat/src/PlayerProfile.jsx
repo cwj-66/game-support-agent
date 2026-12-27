@@ -20,6 +20,12 @@ export function scenarioOf(player) {
   return '可以测试攻略咨询、账号查询、工单'
 }
 
+export function formatRecharge(value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—'
+  const amount = Number(value)
+  return '¥' + amount.toFixed(Number.isInteger(amount) ? 0 : 2)
+}
+
 export function formatLastLogin(value) {
   if (!value) return '—'
   return String(value).replace('T', ' ').replace('Z', '').slice(0, 16)

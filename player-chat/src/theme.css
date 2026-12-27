@@ -1,96 +1,8 @@
-/* Shared materials, controls and states. Page layouts live next to their components. */
-
-/* ---------- Materials ---------- */
-/* Sheet: the heavy frosted surface work happens on. Panel: lighter, for side columns. */
-.material-sheet,
-.material-panel {
-  position: relative;
-  border-radius: var(--radius-xl);
-}
-.material-sheet {
-  background: var(--sheet);
-  -webkit-backdrop-filter: var(--blur-sheet);
-  backdrop-filter: var(--blur-sheet);
-  box-shadow: inset 0 1px 0 var(--edge-light), inset 0 0 0 1px rgb(255 255 255 / 35%), var(--shadow-sheet);
-}
-.material-panel {
-  background: var(--panel);
-  -webkit-backdrop-filter: var(--blur-panel);
-  backdrop-filter: var(--blur-panel);
-  box-shadow: inset 0 1px 0 var(--edge-light), inset 0 0 0 1px rgb(255 255 255 / 30%), var(--shadow-panel);
-}
-
-/* ---------- Liquid glass (see glass/liquidGlass.js) ---------- */
-.lg {
-  position: relative;
-  isolation: isolate;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 20px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--ink);
-  font-size: var(--text-md);
-  font-weight: 600;
-  line-height: 1.2;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  box-shadow: 0 10px 26px rgb(15 35 70 / 16%), 0 1px 3px rgb(15 35 70 / 12%);
-  transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
-  will-change: transform;
-}
-.lg__warp {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  border-radius: inherit;
-  background: rgb(255 255 255 / 30%);
-  -webkit-backdrop-filter: blur(6px) saturate(175%);
-  backdrop-filter: blur(6px) saturate(175%);
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 65%), inset 0 1px 3px rgb(255 255 255 / 50%), inset 0 -1px 2px rgb(15 35 70 / 10%);
-  transition: background-color 200ms ease;
-}
-.lg__rim {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: linear-gradient(var(--lg-angle, 135deg),
-    rgb(255 255 255 / 0%) 0%, rgb(255 255 255 / 30%) var(--lg-mid, 33%),
-    rgb(255 255 255 / calc(var(--lg-hi, 0.4) + 0.3)) 66%, rgb(255 255 255 / 0%) 100%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-.lg__label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--space-2); }
-.lg:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.lg:disabled { cursor: not-allowed; box-shadow: 0 4px 12px rgb(15 35 70 / 10%); }
-.lg:disabled .lg__label { opacity: 0.55; }
-@media (hover: hover) and (pointer: fine) {
-  .lg:not(:disabled):hover .lg__warp { background: rgb(255 255 255 / 42%); }
-  .lg:not(:disabled):hover { box-shadow: 0 16px 34px rgb(15 35 70 / 20%), 0 2px 4px rgb(15 35 70 / 12%); }
-}
-
-.lg--accent { color: var(--on-accent); text-shadow: 0 1px 8px rgb(10 30 60 / 30%); }
-.lg--accent .lg__warp { background: rgb(29 98 189 / 88%); }
-@media (hover: hover) and (pointer: fine) {
-  .lg--accent:not(:disabled):hover .lg__warp { background: rgb(23 79 156 / 92%); }
-}
-.lg--accent:disabled .lg__warp { background: rgb(29 98 189 / 36%); }
-
-@media (prefers-reduced-transparency: reduce) {
-  .lg__warp { background: var(--sheet-solid); -webkit-backdrop-filter: none; backdrop-filter: none !important; }
-  .lg--accent .lg__warp { background: var(--accent); }
-}
-
-/* ---------- Buttons ---------- */
+.material-sheet, .material-panel { position: relative; border-radius: var(--radius-panel); }
+.material-sheet { background: var(--sheet); box-shadow: var(--shadow-main); }
+.material-panel { background: var(--panel); border: 1px solid var(--line); }
+button { transition: transform 120ms var(--ease-out); }
+button:enabled:active { transform: scale(.97); }
 .btn {
   display: inline-flex;
   align-items: center;
@@ -120,7 +32,7 @@
 .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; transform: none; }
 .btn .anticon { font-size: 15px; }
 
-.btn-primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 16px rgb(29 98 189 / 28%); }
+.btn-primary { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 @media (hover: hover) and (pointer: fine) {
   .btn-primary:hover { background: var(--accent-hover); color: var(--on-accent); box-shadow: 0 8px 20px rgb(29 98 189 / 34%); }
 }
@@ -162,20 +74,6 @@
 }
 @keyframes chip-live { 50% { opacity: 0.25; } }
 
-/* Text that shimmers while the assistant is working */
-.shimmer {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 38%, var(--ink) 50%, var(--muted) 62%, var(--muted) 100%);
-  background-size: 260% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 1.7s linear infinite;
-}
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -160% 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .shimmer { animation: none; color: var(--muted); background: none; }
-}
-
 /* ---------- Toast and loaders ---------- */
 .player-notice {
   position: fixed;
@@ -187,8 +85,6 @@
   transform: translateX(-50%);
   border-radius: 999px;
   background: var(--sheet);
-  -webkit-backdrop-filter: var(--blur-panel);
-  backdrop-filter: var(--blur-panel);
   color: var(--ink);
   box-shadow: var(--shadow-pop);
   font-size: var(--text-md);
@@ -201,18 +97,6 @@
   color: var(--muted);
   text-align: center;
 }
-
-.bootstrap-spinner {
-  display: block;
-  width: 20px;
-  height: 20px;
-  margin: 0 auto var(--space-4);
-  border: 2px solid var(--line);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
 
 .skeleton-bar {
   display: block;
@@ -235,41 +119,6 @@
 .page-head h1 { font-size: var(--text-3xl); letter-spacing: -0.02em; line-height: 1.15; }
 .page-head p { margin-top: var(--space-2); max-width: 64ch; color: var(--muted); font-size: var(--text-body); text-wrap: pretty; }
 
-/* Segmented filter with a pill that slides to the selection */
-.segmented {
-  position: relative;
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--well-strong);
-}
-.segmented button {
-  position: relative;
-  z-index: 1;
-  min-height: 32px;
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  transition: color var(--dur-micro) ease;
-}
-.segmented button:hover { color: var(--ink); }
-.segmented button[aria-pressed='true'] { background: #fff; color: var(--ink); font-weight: 500; box-shadow: 0 1px 3px rgb(15 35 70 / 12%); }
-.segmented-thumb {
-  position: absolute;
-  top: 3px;
-  left: 0;
-  height: calc(100% - 6px);
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(15 35 70 / 12%), 0 1px 1px rgb(15 35 70 / 6%);
-  transition: transform 320ms var(--ease-out), width 320ms var(--ease-out);
-}
-
 /* ---------- Tables on glass ---------- */
 .ticket-link {
   display: flex;
@@ -283,7 +132,9 @@
   cursor: pointer;
 }
 .ticket-title { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; transition: color var(--dur-micro) ease; }
-.ticket-link:hover .ticket-title { color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .ticket-link:hover .ticket-title { color: var(--accent); }
+}
 .ticket-id { color: var(--muted); font-size: var(--text-sm); }
 .chip-row { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
 .cell-muted { color: var(--muted); }
@@ -291,9 +142,11 @@
 .ant-table td .code { white-space: nowrap; }
 
 .ant-table-wrapper .ant-table { background: transparent; }
-.ant-table-wrapper .ant-table-thead > tr > th { background: rgb(255 255 255 / 42%); }
+.ant-table-wrapper .ant-table-thead > tr > th { background: var(--panel); }
 .ant-table-wrapper .ant-table-tbody > tr > td { background: transparent; }
-.ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td { background: rgb(255 255 255 / 55%); }
+@media (hover: hover) and (pointer: fine) {
+  .ant-table-wrapper .ant-table-tbody > tr.ant-table-row:hover > td { background: var(--panel); }
+}
 
 .tickets-empty {
   padding: var(--space-12) var(--space-6);
@@ -303,10 +156,23 @@
 .tickets-empty p { max-width: 44ch; margin: var(--space-2) auto var(--space-5); color: var(--muted); }
 
 /* ---------- Drawers: frosted sheets ---------- */
-.ant-drawer .ant-drawer-content { background: var(--sheet); -webkit-backdrop-filter: var(--blur-sheet); backdrop-filter: var(--blur-sheet); }
+.ant-drawer .ant-drawer-content { background: var(--sheet); }
 .ant-drawer .ant-drawer-header { border-bottom: 1px solid var(--line); }
 .ant-drawer .ant-drawer-title { font-weight: 600; color: var(--ink); }
 .ant-drawer .ant-drawer-mask { background: rgb(12 30 60 / 22%); }
+/* Keep the same transition when Escape reverses a drawer halfway through entry. */
+.ant-drawer:not(.ant-drawer-open) :is(.ant-drawer-mask, .ant-drawer-content-wrapper) { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ant-drawer.ant-drawer-right { --offscreen: translateX(100%); }
+  .ant-drawer.ant-drawer-bottom { --offscreen: translateY(100%); }
+  .ant-drawer:is(.ant-drawer-right,.ant-drawer-bottom) .ant-drawer-content-wrapper {
+    transition: transform 260ms var(--ease-out), opacity 260ms ease;
+  }
+  .ant-drawer:is(.ant-drawer-right,.ant-drawer-bottom):not(.ant-drawer-open) .ant-drawer-content-wrapper {
+    transform: var(--offscreen);
+    opacity: .7;
+  }
+}
 
 .detail-list { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-3) var(--space-4); margin: 0; }
 .detail-list dt { color: var(--muted); font-size: var(--text-sm); }
@@ -316,15 +182,11 @@
 .detail-section { margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--line); }
 .detail-section h3 { font-size: var(--text-md); margin-bottom: var(--space-3); }
 
-/* ---------- Access gate (local runs only; production signs in on the portfolio) ---------- */
+/* ---------- Not-found page ---------- */
 .access-screen { position: relative; z-index: 1; min-height: 100dvh; display: grid; place-items: center; padding: var(--space-6); }
 .access-card { width: min(400px, 100%); padding: var(--space-8); }
 .access-card h1 { font-size: var(--text-xl); margin-bottom: var(--space-3); }
 .access-card p { color: var(--muted); line-height: 1.7; }
-.access-card .ant-otp { margin: var(--space-5) 0; }
-.access-card .ant-btn { height: 44px; }
-.access-card small { display: block; margin-top: var(--space-5); color: var(--faint); font-size: var(--text-xs); }
-.access-card .access-error { margin-top: var(--space-3); color: var(--danger); }
 .access-card .btn { margin-top: var(--space-5); }
 .ticket-link { max-width: 100%; min-width: 0; }
 .ticket-link .ticket-id { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

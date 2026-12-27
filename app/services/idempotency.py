@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from fastapi import HTTPException
 from typing import Optional
 
 from app.core.config import get_settings
@@ -14,8 +15,10 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 
 
 def valid_request_id(value: Optional[str]) -> Optional[str]:
-    """校验客户端请求 ID；格式不合法时视为未提供。"""
-    return value if value and _REQUEST_ID_RE.match(value) else None
+    """允许省略，显式传入的非法键不能静默失去防重保护。"""
+    if value is not None and not _REQUEST_ID_RE.fullmatch(value):
+        raise HTTPException(status_code=422, detail="请求 ID 需为 8–64 位字母、数字、下划线或连字符")
+    return value
 
 
 def _key(scope: str, request_id: str) -> str:

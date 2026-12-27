@@ -31,6 +31,8 @@
   overflow: hidden;
 }
 .persona {
+  min-width: 0;
+  overflow-wrap: anywhere;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -52,7 +54,7 @@
   margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
-  background: rgb(255 255 255 / 70%);
+  background: var(--surface-side);
   color: var(--text);
   font-size: var(--text-sm);
   line-height: 1.6;
@@ -61,9 +63,9 @@
 
 .persona-stats {
   display: grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: auto auto minmax(0, max-content);
   justify-content: start;
-  gap: var(--space-5);
+  gap: clamp(10px, 1.2vw, 20px);
   margin: auto 0 0;
   padding-top: var(--space-5);
 }
@@ -80,7 +82,7 @@
 }
 .persona-who span + span::before { content: ''; display: inline-block; width: 1px; height: 10px; margin-right: var(--space-2); background: var(--line-strong); vertical-align: -1px; }
 
-.persona-enter.lg { width: 100%; margin-top: var(--space-4); }
+.persona-enter { width: 100%; margin-top: var(--space-4); }
 
 .accounts-foot { margin-top: var(--space-5); color: var(--muted); font-size: var(--text-sm); }
 
@@ -102,4 +104,54 @@
   .persona { padding: var(--space-5) var(--space-4); }
   .persona h2 { margin-top: var(--space-1); }
   .persona-stats { padding-top: var(--space-3); }
+}
+
+.account-filters { max-width: 100%; }
+.account-filters .lsel-item { font-size: 13px; padding-inline: clamp(8px, 2.5vw, 16px); }
+@media (max-width: 490px) {
+  .account-filters { width: 100%; }
+  .account-filters .lsel-item { flex: auto; padding-inline: 5px; }
+}
+
+@media (min-width: 1241px) {
+  .accounts-sheet .page-head { align-items: center; }
+  .accounts-sheet .page-head h1 { font-size: var(--text-2xl); }
+  .accounts-sheet .page-head p { font-size: var(--text-md); max-width: none; }
+}
+@media (min-width: 1241px) and (max-height: 820px) {
+  .accounts-page { padding-top: 0; }
+  .accounts-sheet { padding-block: 24px; }
+  .accounts-sheet .page-head { margin-bottom: 18px; }
+  .persona { padding-block: 16px 18px; }
+  .persona h2 { margin-top: 6px; }
+  .persona-enter { margin-top: 10px; }
+}
+
+/* Keep the controls anchored while the number of matching accounts changes. */
+@media (min-width: 761px) {
+  .persona-grid { margin-inline: calc(var(--space-5) * -1); }
+  .persona-grid:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .persona-grid:has(> :nth-child(3):last-child) .persona-enter { max-width: 260px; }
+  .persona-grid .persona:only-child {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) clamp(112px,15vw,190px);
+    grid-template-areas:
+      "status stats action"
+      "title stats action"
+      "desc try action"
+      "user note action";
+    align-items: center;
+    gap: 10px clamp(16px,3vw,44px);
+    padding: 28px clamp(20px,2vw,32px);
+    background-color: #f5f7fb;
+  }
+  .persona:only-child .persona-top { grid-area: status; }
+  .persona:only-child h2 { grid-area: title; margin: 0; }
+  .persona:only-child .persona-desc { grid-area: desc; }
+  .persona:only-child .persona-who { grid-area: user; margin: 0; }
+  .persona:only-child .persona-stats { grid-area: stats; margin: 0; padding: 0; }
+  .persona:only-child .persona-try { grid-area: try; margin: 0; padding: 0; background: none; }
+  .persona:only-child .persona-flag { grid-area: note; }
+  .persona:only-child .persona-enter { grid-area: action; margin: 0; }
 }

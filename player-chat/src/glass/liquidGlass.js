@@ -63,6 +63,7 @@ function displacementMap(w, h) {
   }
   x.putImageData(img, 0, 0)
   const url = c.toDataURL()
+  if (mapCache.size >= 64) mapCache.delete(mapCache.keys().next().value)
   mapCache.set(key, url)
   return url
 }
@@ -107,34 +108,19 @@ const canRefract = typeof navigator !== 'undefined'
   && /Chrome|Chromium|Edg\//.test(navigator.userAgent)
   && typeof CSS !== 'undefined' && CSS.supports('backdrop-filter', 'url(#lg) blur(1px)')
 
-// One pointer listener drives every glass element on the page.
-const live = new Set()
-let pointer = { x: -1e5, y: -1e5 }
-let frame = 0
-const reduced = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: true }
-const finePointer = typeof matchMedia !== 'undefined' ? matchMedia('(hover: hover) and (pointer: fine)') : { matches: false }
-const tick = () => { frame = 0; live.forEach((item) => item.apply()) }
-const schedule = () => { if (!frame) frame = requestAnimationFrame(tick) }
-const onMove = (e) => { pointer = { x: e.clientX, y: e.clientY }; schedule() }
-const onLeave = () => { pointer = { x: -1e5, y: -1e5 }; schedule() }
-function listen(on) {
-  const method = on ? 'addEventListener' : 'removeEventListener'
-  window[method]('pointermove', onMove, { passive: true })
-  document[method]('mouseleave', onLeave)
-}
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)')
 
-/**
- * Turns `node` (which must contain `.lg__warp`) into refracting glass.
- * Options: scale (refraction strength), aberration, blur (px), elasticity (pointer pull; 0 to disable).
- */
-export function enhanceGlass(node, { scale = 48, aberration = 2, blur = 2, elasticity = 0.15 } = {}) {
+// The hit target stays still. Only the glass and its rim respond to the pointer.
+// Track the hovered control locally, so long conversations don't cost a layout
+// read per copy button on every mousemove.
+export function enhanceGlass(node, { scale = 26, aberration = 1, blur = 3, elasticity = .12 } = {}) {
   const warp = node.querySelector(':scope > .lg__warp')
-  let filter = null
-  let mapKey = ''
+  if (!warp) return
+  let filter, mapKey, frame, pointer
   const build = () => {
-    if (!canRefract || !warp) return
-    const w = Math.max(8, Math.round(node.offsetWidth))
-    const h = Math.max(8, Math.round(node.offsetHeight))
+    if (!canRefract || !scale || !node.offsetWidth || !node.offsetHeight) return
+    const w = node.offsetWidth, h = node.offsetHeight
     const key = `${w}x${h}`
     if (key === mapKey) return
     mapKey = key
@@ -143,50 +129,43 @@ export function enhanceGlass(node, { scale = 48, aberration = 2, blur = 2, elast
     filter = makeFilter(id, displacementMap(w, h), scale, aberration)
     warp.style.backdropFilter = `url(#${id}) blur(${blur}px) saturate(170%)`
   }
-  build()
   const resize = new ResizeObserver(build)
-  resize.observe(node)
+  if (canRefract && scale) resize.observe(node)
 
-  let pressed = false
-  const item = {
-    apply() {
-      if (reduced.matches || !finePointer.matches || !elasticity) { node.style.transform = pressed ? 'scale(.97)' : ''; return }
-      const r = node.getBoundingClientRect()
-      const dx = pointer.x - (r.left + r.width / 2)
-      const dy = pointer.y - (r.top + r.height / 2)
-      const edge = Math.hypot(Math.max(0, Math.abs(dx) - r.width / 2), Math.max(0, Math.abs(dy) - r.height / 2))
-      const fade = edge > 200 ? 0 : 1 - edge / 200
-      const dist = Math.hypot(dx, dy) || 1
-      const nx = dx / dist
-      const ny = dy / dist
-      const k = Math.min(dist / 300, 1) * elasticity * fade
-      const sx = Math.max(0.8, 1 + Math.abs(nx) * k * 0.3 - Math.abs(ny) * k * 0.15)
-      const sy = Math.max(0.8, 1 + Math.abs(ny) * k * 0.3 - Math.abs(nx) * k * 0.15)
-      const tx = dx * elasticity * 0.1 * fade
-      const ty = dy * elasticity * 0.1 * fade
-      node.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) ${pressed ? 'scale(.96)' : `scaleX(${sx.toFixed(4)}) scaleY(${sy.toFixed(4)})`}`
-      const ox = Math.max(-50, Math.min(50, dx / r.width * 100))
-      const oy = Math.max(-50, Math.min(50, dy / r.height * 100))
-      node.style.setProperty('--lg-angle', `${(135 + ox * 1.2).toFixed(1)}deg`)
-      node.style.setProperty('--lg-hi', (0.4 + Math.abs(ox) * 0.012 * fade).toFixed(3))
-      node.style.setProperty('--lg-mid', `${Math.max(10, 33 + oy * 0.3).toFixed(1)}%`)
-    },
+  function paint() {
+    frame = 0
+    const rect = node.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const dx = (pointer.clientX - rect.left) / rect.width - .5
+    const dy = (pointer.clientY - rect.top) / rect.height - .5
+    node.style.setProperty('--lg-angle', `${Math.round(135 + dx * 120)}deg`)
+    node.style.setProperty('--lg-mid', `${Math.round(38 + dy * 36)}%`)
+    node.style.setProperty('--lg-x', `${(dx * 24 * elasticity).toFixed(2)}px`)
+    node.style.setProperty('--lg-y', `${(dy * 24 * elasticity).toFixed(2)}px`)
   }
-  const down = () => { pressed = true; schedule() }
-  const up = () => { if (pressed) { pressed = false; schedule() } }
-  node.addEventListener('pointerdown', down)
-  window.addEventListener('pointerup', up)
-  window.addEventListener('pointercancel', up)
-  if (!live.size) listen(true)
-  live.add(item)
-
+  function move(event) {
+    if (node.disabled || reduced.matches || !finePointer.matches || event.pointerType === 'touch') return
+    pointer = event
+    if (!frame) frame = requestAnimationFrame(paint)
+  }
+  function clear() {
+    cancelAnimationFrame(frame)
+    frame = 0
+    for (const key of ['angle', 'mid', 'x', 'y']) node.style.removeProperty('--lg-' + key)
+  }
+  const events = new AbortController()
+  if (elasticity) {
+    const { signal } = events
+    node.addEventListener('pointermove', move, { passive: true, signal })
+    node.addEventListener('pointerleave', clear, { signal })
+    node.addEventListener('pointercancel', clear, { signal })
+    reduced.addEventListener('change', clear, { signal })
+  }
   return () => {
-    live.delete(item)
-    if (!live.size) listen(false)
+    events.abort()
+    clear()
     resize.disconnect()
-    node.removeEventListener('pointerdown', down)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', up)
     filter?.remove()
+    warp.style.removeProperty('backdrop-filter')
   }
 }

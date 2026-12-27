@@ -14,7 +14,7 @@ from .nodes import (
 from .checkpointer import get_checkpointer
 import time
 from .events import emit_event
-from app.services.execution_trace import STAGES, public_execution_trace
+from app.services.execution_trace import STAGES, public_execution_trace, public_knowledge_evidence
 
 
 def tracked_node(name, function):
@@ -88,8 +88,9 @@ async def run_agent(
     user_query: str,
     thread_id: Optional[str] = None,
     ticket_id: Optional[str] = None,
+    read_only: bool = False,
 ) -> Dict[str, Any]:
-    """运行 Agent 主入口，图每轮跑完全程（reasoning → finish）"""
+    """运行 Agent 主入口，图每轮跑完全程（reasoning → finish）；read_only 用于重测，不改动任何业务数据。"""
     from app.services.session_store import expire_session_if_needed
 
     thread = thread_id or session_id
@@ -99,6 +100,8 @@ async def run_agent(
         session_id, user_id, user_query,
         ticket_id=ticket_id,
     )
+    if read_only:
+        turn_input["metadata"]["read_only"] = True
 
     config = {
         "configurable": {
@@ -186,9 +189,5 @@ async def stream_agent_events(session_id: str, user_id: str, user_query: str):
         "metadata": {"execution_time_ms": int((time.perf_counter() - start) * 1000), "execution_trace": trace,
                      "reply_generation": {key: (result.get('metadata') or {}).get('reply_generation', {}).get(key)
                                           for key in ('mode', 'model')},
-                     "knowledge_evidence": {
-                         "status": ((result.get("metadata") or {}).get("knowledge_result") or {}).get("evidence_status", "insufficient"),
-                         "quote": ((result.get("metadata") or {}).get("knowledge_result") or {}).get("source_quote", "")
-                             if ((result.get("metadata") or {}).get("knowledge_result") or {}).get("has_answer") else "",
-                     }},
+                     "knowledge_evidence": public_knowledge_evidence(result.get("metadata"))},
     }

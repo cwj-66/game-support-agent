@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
@@ -6,6 +6,11 @@ import { createHash } from 'node:crypto'
 
 const bootSource = readFileSync(new URL('./src/bootstrap.js', import.meta.url))
 const bootAsset = `assets/bootstrap-${createHash('sha256').update(bootSource).digest('hex').slice(0, 10)}.js`
+
+function reviewerHeaders(mode) {
+  const { REVIEWER_API_KEY } = loadEnv(mode, new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'), 'REVIEWER_API_KEY')
+  return REVIEWER_API_KEY ? { 'X-Reviewer-Token': REVIEWER_API_KEY } : {}
+}
 
 let partitions
 const normalized = id => id.replaceAll('\\', '/').split('?')[0]
@@ -39,7 +44,7 @@ function findPartitions(id, context) {
   return partitions
 }
 
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
   plugins: [react(), {
     name: 'early-read-only-bootstrap',
     apply: 'build',
@@ -85,7 +90,9 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8002',
         changeOrigin: true,
+        // 本地没有访问密码，由开发代理带上审核 token，/admin 才能通过后端鉴权；不进构建产物。
+        headers: command === 'serve' ? reviewerHeaders(mode) : {},
       },
     },
   },
-})
+}))

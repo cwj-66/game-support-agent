@@ -1,24 +1,24 @@
+import Glass from '../components/Glass'
+import { displayText } from '../displayText'
 import { demoFetch } from '../access'
-import { lazy, Suspense, useState, useRef, useEffect } from 'react'
+import { lazy, Suspense, useState, useRef, useEffect, useCallback } from 'react'
 import Input from 'antd/es/input'
 import message from 'antd/es/message'
-import Drawer from 'antd/es/drawer'
-import { ArrowUpOutlined, ArrowDownOutlined, CustomerServiceOutlined, UserOutlined, AppstoreOutlined } from '@ant-design/icons'
+import SupportDrawer from '../components/SupportDrawer'
+import { ArrowUpOutlined, ArrowDownOutlined, CustomerServiceOutlined, UserOutlined, AppstoreOutlined, CopyOutlined, CheckOutlined, CloseCircleOutlined, DoubleRightOutlined } from '@ant-design/icons'
 import { API_BASE } from '../config'
 import { apiFetch, newRequestId, readError } from '../api'
 import { consumeEvents } from '../sse'
 import { useAuth } from '../auth'
 import { ExamplePanel, TracePanel } from '../components/DemoPanels'
-import ProcessRow from '../components/ProcessRow'
 import StreamingText from '../components/StreamingText'
-import Glass from '../components/Glass'
 import BrandMark from '../components/BrandMark'
-import { useGlass } from '../glass/useGlass'
 import { DEMO_SCENARIOS } from '../demoScenarios'
 import './ChatPage.css'
 const AccountProfileDrawer = lazy(() => import('../components/AccountProfileDrawer'))
 
 const POLL_INTERVAL = 3000
+const MESSAGE_LIMIT = 2000
 // 兜底超时：服务端排队上限 60s + 执行上限 90s，之外再留余量；正常情况由服务端先给出明确结果
 const SEND_TIMEOUT = 180 * 1000
 
@@ -51,11 +51,17 @@ const clock = () => Date.now()
 
 const newSessionId = (uid) => `${uid}_${newRequestId()}`
 
-const DEFAULT_REPLY = '很抱歉没能为您解决问题，您可以继续向我求助。'
-const HUMAN_OFFER_REPLY =
-  '很抱歉没能为您解决问题。您可通过下方按钮确认是否转接人工客服，也可以继续向我求助。'
-const TICKET_OFFER_REPLY =
-  '很抱歉没能为您解决问题。您可通过下方按钮确认是否创建工单，也可以继续向我求助。'
+const SYSTEM_PREFIX = '【系统提示】'
+const TRANSFERRING = SYSTEM_PREFIX + '正在转接人工客服'
+const JOINED = SYSTEM_PREFIX + '人工客服已接入'
+const STAGE_TEXT = { reasoning: '正在分析问题', tool_exec: '正在查询', generate: '正在整理回复' }
+const TOOL_SUBJECT = { lookup_account: '账号资料', check_ticket: '工单记录', query_knowledge: '帮助文档' }
+// Hold the first few letters so a reply never opens on one lonely character.
+const FIRST_TEXT_LENGTH = 6
+
+const DEFAULT_REPLY = '抱歉，这次没有答上来，请换个说法再问一次。'
+const HUMAN_OFFER_REPLY = '这个问题我处理不了，需要转人工客服吗？'
+const TICKET_OFFER_REPLY = '需要为这个问题创建工单吗？'
 
 const resolveDisplayReply = (data) => {
   if (data.response?.trim()) return data.response
@@ -69,46 +75,103 @@ const INITIAL_MESSAGES = [
   {
     id: 1,
     role: 'agent',
-    content: '您好！我是游戏客服助手，可以帮您查询攻略、账号状态、工单进度等。请问有什么可以帮您？',
+    content: '你好，我是游戏客服助手。可以帮你查询账号和工单进度。',
   },
 ]
-
-/** What one reply cost: the tools it called, the passages it cited and how long it took. */
-function receiptOf(data) {
-  const trace = data.metadata?.execution_trace
-  const tools = [...new Set((trace?.tools || []).filter((tool) => tool.status !== 'failed').map((tool) => tool.label))]
-  return {
-    tools,
-    sources: trace?.source_count ?? (data.sources || []).length,
-    verified: data.metadata?.knowledge_evidence?.status === 'verified',
-    ms: data.metadata?.execution_time_ms ?? null,
-  }
-}
 
 function readConversation(uid) {
   try { return JSON.parse(sessionStorage.getItem(`demo-chat:${uid}`)) || {} }
   catch { return {} }
 }
 
+function restoreMessages(saved) {
+  if (!Array.isArray(saved.messages) || !saved.messages.length) return INITIAL_MESSAGES
+  return saved.messages.map(msg => {
+    if (!msg.loading && (saved.pendingReply == null || msg.id !== saved.pendingReply)) return msg
+    const partial = !msg.loading && msg.content ? msg.content + '\n\n' : ''
+    return { ...msg, loading: false, content: partial + '页面刷新中断了这次回复，请重新发送问题。' }
+  })
+}
+
+function Greeting({ text }) {
+  const split = text.indexOf('。') + 1
+  return <div className="greeting">
+    <span className="welcome-mark" aria-hidden="true">
+      <BrandMark size={44} />
+      <svg viewBox="0 0 64 56" fill="none" strokeLinecap="round" strokeWidth="2.4">
+        <path d="M50 9l3-5m1 10 6-2" stroke="#536fed" />
+        <path d="M6 35v6m-3-3h6" stroke="#8c9ee5" />
+      </svg>
+    </span>
+    <div><h2>{text.slice(0, split || text.length)}</h2>{split > 0 && <p>{text.slice(split)}</p>}</div>
+  </div>
+}
+
+function PanelButton({ side, open, toggle }) {
+  const name = side === 'left' ? '快捷提问' : '运行轨迹'
+  const label = (open ? '收起' : '展开') + name
+  return <Glass className="panel-button" title={label} aria-label={label}
+    aria-expanded={open} aria-controls={side === 'left' ? 'chat-examples' : 'chat-execution'} onClick={toggle}>
+    <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.75" fill="none" aria-hidden="true">
+      <rect x="2.5" y="3.5" width="19" height="17" rx="3.25" />
+      <path d={side === 'left' ? 'M9 4v16' : 'M15 4v16'} />
+      <rect className="panel-fill" x={side === 'left' ? 4.5 : 17} y="5.5" width="2.5" height="13" rx="1" stroke="none" fill="currentColor" opacity=".38" />
+    </svg>
+  </Glass>
+}
+
+function CopyReply({ text }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  const label = copied ? '已复制' : '复制回复'
+  return <button type="button" className="copy-reply" title={label} aria-label={label} onClick={async () => {
+    try {
+      await navigator.clipboard.writeText(text.replaceAll('**', ''))
+      setCopied(true)
+    } catch { message.info('请选中回复后手动复制') }
+  }}>{copied ? <CheckOutlined /> : <CopyOutlined />}</button>
+}
+
 function ChatPage() {
+  // The visual tail can continue briefly after the response has completed.
+  const [replyId, setReplyId] = useState(null)
+  const finishReveal = useCallback(() => setReplyId(null), [])
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [rightOpen, setRightOpen] = useState(true)
+  const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [compactLayout, setCompactLayout] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1100px)')
-    const update = () => setCompactLayout(media.matches)
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => {
+      setCompactLayout(media.matches)
+      setReduced(motion.matches)
+      if (motion.matches) setReplyId(null)
+    }
+    motion.addEventListener('change', update)
     media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
+    return () => {
+      motion.removeEventListener('change', update)
+      media.removeEventListener('change', update)
+    }
   }, [])
 
   const { player, logout } = useAuth()
   const [saved] = useState(() => readConversation(player.uid))
   const [sessionId, setSessionId] = useState(() => saved.sessionId || newSessionId(player.uid))
-  const [messages, setMessages] = useState(() => saved.messages?.length ? saved.messages.map((m) => m.loading ? { ...m, loading: false, content: m.content || '页面刷新中断了这次回复，请重新发送问题。' } : m) : INITIAL_MESSAGES)
+  const [messages, setMessages] = useState(() => restoreMessages(saved))
   const [input, setInput] = useState(saved.input || '')
   const [sending, setSending] = useState(false)
   const [ending, setEnding] = useState(false)
   const [ended, setEnded] = useState(saved.ended || false)
   const [trace, setTrace] = useState(saved.trace || null)
-  const [traceError, setTraceError] = useState('')
+  const [traceError, setTraceError] = useState(() =>
+    saved.pendingReply != null || (Array.isArray(saved.messages) && saved.messages.some(m => m.loading))
+      ? traceErrorFor('stream_interrupted') : saved.traceError || '')
   const [startedAt, setStartedAt] = useState(0)
   // idle / connecting / queued / running：只有服务端确认入场后才进入 running
   const [phase, setPhase] = useState('idle')
@@ -118,8 +181,9 @@ function ChatPage() {
   const [humanOffer, setHumanOffer] = useState(saved.humanOffer || null)
   const [ticketConfirming, setTicketConfirming] = useState(false)
   const [humanConfirming, setHumanConfirming] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
-  const [liveId, setLiveId] = useState(null)
+  const [reporting, setReporting] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(null)
+  const profileTrigger = useRef(null)
   const [hasNew, setHasNew] = useState(false)
   const [examplesOpen, setExamplesOpen] = useState(false)
   const [profile, setProfile] = useState(player)
@@ -127,15 +191,14 @@ function ChatPage() {
 
   // 已消费的历史消息总数，用于增量拉取（包含 user + assistant 全量）
   const seenHistoryCountRef = useRef(saved.seenHistoryCount || 0)
-  // 当前等待中的"思考气泡" ID，轮询到回复后用来替换
-  const loadingMsgIdRef = useRef(null)
-  const listEndRef = useRef(null)
+  const lastScroll = useRef(0)
   const threadRef = useRef(null)
   const threadInnerRef = useRef(null)
   const pinnedRef = useRef(true)
-  const quietResizeRef = useRef(false)
   const composerRef = useRef(null)
   const inputRef = useRef(null)
+  const examplesTrigger = useRef(null)
+  const [focusAfterExamples, setFocusAfterExamples] = useState(false)
   const controllerRef = useRef(null)
   // 上一次未完成的提交：玩家原样重发时沿用同一个请求 ID，服务端若已完成会直接返回原结果
   const lastFailedRef = useRef(null)
@@ -146,94 +209,46 @@ function ChatPage() {
     try {
       sessionStorage.setItem(`demo-chat:${player.uid}`, JSON.stringify({
         sessionId, messages, input, trace, humanMode, ended, ticketOffer, humanOffer,
-        seenHistoryCount: seenHistoryCountRef.current,
+        pendingReply: sending ? messages.at(-1)?.id : undefined,
+        traceError, seenHistoryCount: seenHistoryCountRef.current,
       }))
     } catch { /* Conversation remains usable if browser storage is unavailable. */ }
-  }, [player.uid, sessionId, messages, input, trace, humanMode, ended, ticketOffer, humanOffer])
+  }, [player.uid, sessionId, messages, input, trace, traceError, sending, humanMode, ended, ticketOffer, humanOffer])
 
   /** 进入人工模式前，先拉一次当前历史作为基线，再设 humanMode */
-  const enterHumanMode = async () => {
-    try {
-      const res = await apiFetch(`/chat/history/${sessionId}`)
-      if (res.ok) {
-        const data = await res.json()
-        seenHistoryCountRef.current = data.total || 0
-      }
-    } catch {
-      // 静默忽略，从 0 开始也无妨（最多重复展示历史）
-    }
-    setHumanMode(true)
-  }
-
-  /**
-   * 人工模式轮询历史（增量）
-   * 每 3s 拉 /chat/history，找出 seenHistoryCountRef 之后的 is_human 新消息
-   * 同时用 /chat/reply 检测 human_active 是否已变 false
-   */
   useEffect(() => {
     if (!humanMode) return undefined
     let cancelled = false
+    let polling = false
 
     const poll = async () => {
+      if (polling) return
+      polling = true
       try {
+        // 结束状态在最后一条消息写入后才发布。历史拉取失败时保留轮询。
+        const reply = await apiFetch(`/chat/reply/${sessionId}`)
+        const closed = reply.ok && (await reply.json()).human_active === false
         const res = await apiFetch(`/chat/history/${sessionId}`)
         if (!res.ok) return
         const data = await res.json()
         if (cancelled) return
-        const allMsgs = data.messages || []
-
-        const newHumanMsgs = allMsgs
-          .slice(seenHistoryCountRef.current)
+        const history = data.messages || []
+        const incoming = history.slice(seenHistoryCountRef.current)
           .filter((m) => m.role === 'assistant' && m.is_human)
-
-        seenHistoryCountRef.current = allMsgs.length
-
-        if (newHumanMsgs.length > 0) {
-          setMessages((prev) => {
-            let updated = [...prev]
-            for (const m of newHumanMsgs) {
-              const loadingIdx = loadingMsgIdRef.current
-                ? updated.findIndex((msg) => msg.id === loadingMsgIdRef.current)
-                : -1
-              if (loadingIdx !== -1) {
-                updated[loadingIdx] = {
-                  ...updated[loadingIdx],
-                  content: m.content,
-                  loading: false,
-                  isHuman: true,
-                }
-                loadingMsgIdRef.current = null
-              } else {
-                updated.push({
-                  id: Date.now() + Math.random(),
-                  role: 'agent',
-                  content: m.content,
-                  isHuman: true,
-                })
-              }
-            }
-            return updated
-          })
+          .map((m) => ({ id: newRequestId(), role: 'agent', content: m.content, isHuman: true }))
+        seenHistoryCountRef.current = history.length
+        if (incoming.length || closed) {
+          setMessages((prev) => [...prev.filter((m) => !(m.isHuman && m.loading)), ...incoming])
         }
-
-        const replyRes = await apiFetch(`/chat/reply/${sessionId}`)
-        if (replyRes.ok) {
-          const replyData = await replyRes.json()
-          if (cancelled) return
-          if (replyData.human_active === false) {
-            setHumanMode(false)
-            setEnded(true)
-            setTicketOffer(null); setHumanOffer(null)
-            if (loadingMsgIdRef.current) {
-              setMessages((prev) =>
-                prev.filter((m) => !(m.id === loadingMsgIdRef.current && m.loading)),
-              )
-              loadingMsgIdRef.current = null
-            }
-          }
+        if (closed) {
+          setHumanMode(false)
+          setEnded(true)
+          setTicketOffer(null); setHumanOffer(null)
         }
       } catch {
-        // 静默忽略
+        // 下次轮询重试
+      } finally {
+        polling = false
       }
     }
 
@@ -248,25 +263,30 @@ function ChatPage() {
     const inner = threadInnerRef.current
     if (!thread || !inner) return undefined
     const observer = new ResizeObserver(() => {
-      // Opening a reply's details is the reader's own action, not new content: leave the view where it is.
-      if (quietResizeRef.current) { quietResizeRef.current = false; return }
-      if (pinnedRef.current) thread.scrollTop = thread.scrollHeight
-      else setHasNew(true)
+      if (!thread.clientHeight) return
+      if (pinnedRef.current) {
+        thread.scrollTop = thread.scrollHeight
+        lastScroll.current = thread.scrollTop
+      } else setHasNew(true)
     })
     observer.observe(inner)
+    observer.observe(thread)
     return () => observer.disconnect()
   }, [])
 
   const onThreadScroll = () => {
     const thread = threadRef.current
     if (!thread) return
-    const pinned = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 72
-    pinnedRef.current = pinned
-    if (pinned) setHasNew(false)
-  }
-
-  const onThreadClick = (event) => {
-    if (event.target.closest('.process-toggle, summary')) { pinnedRef.current = false; quietResizeRef.current = true }
+    thread.toggleAttribute('data-scrolled', thread.scrollTop > 1)
+    const remaining = thread.scrollHeight - thread.scrollTop - thread.clientHeight
+    const up = thread.scrollTop < lastScroll.current
+    lastScroll.current = thread.scrollTop
+    if (remaining <= 1 || (!up && remaining <= 24)) {
+      pinnedRef.current = true
+      setHasNew(false)
+    } else if (up) {
+      pinnedRef.current = false
+    }
   }
 
   const jumpToLatest = () => {
@@ -311,10 +331,12 @@ function ChatPage() {
     )
   }
 
-  const handleSend = async (override) => {
-    const fromSuggestion = typeof override === 'string'
-    const text = (fromSuggestion ? override : input).trim()
-    if (!text || sending || ending || ended) return
+  // The server counts Unicode code points, whereas textarea.maxLength counts UTF-16 units.
+  const textToSend = input.trim()
+  const excess = Array.from(textToSend).length - MESSAGE_LIMIT
+  const handleSend = async () => {
+    const text = textToSend
+    if (!text || excess > 0 || sending || ending || ended || ticketConfirming || humanConfirming) return
     pinnedRef.current = true
 
     const requestId = lastFailedRef.current?.text === text && lastFailedRef.current.sessionId === sessionId
@@ -323,7 +345,7 @@ function ChatPage() {
     lastFailedRef.current = null
     const userMsg = { id: clock(), role: 'user', content: text }
     const thinkingId = clock() + 1
-    const waitingText = humanMode ? '等待客服回复...' : '正在提交...'
+    const waitingText = humanMode ? '等待客服回复' : '正在提交'
     const thinkingMsg = {
       id: thinkingId,
       role: 'agent',
@@ -333,8 +355,8 @@ function ChatPage() {
     }
 
     setMessages((prev) => [...prev, userMsg, thinkingMsg])
-    if (!fromSuggestion) setInput('')
-    setLiveId(thinkingId)
+    setInput('')
+    setReplyId(reduced ? null : thinkingId)
     setSending(true)
     setPhase('connecting')
     setQueuePosition(null)
@@ -346,6 +368,8 @@ function ChatPage() {
     let timedOut = false
     const timeoutId = setTimeout(() => { timedOut = true; controller.abort() }, SEND_TIMEOUT)
     let streamedText = ''
+    const queried = new Set()
+    const showStep = (step) => { if (step && !streamedText) updateAgentMsg(thinkingId, step, true) }
     // 失败且尚未输出任何回复时，把问题放回输入框，方便玩家原样重试
     const allowRetry = () => {
       if (streamedText) return
@@ -379,16 +403,18 @@ function ChatPage() {
           if (event.status === 'queued') {
             setPhase('queued')
             setQueuePosition(Number.isInteger(event.position) ? event.position : null)
-            updateAgentMsg(thinkingId, Number.isInteger(event.position) ? `排队中，前面还有 ${event.position - 1} 个问题...` : '排队中...', true)
+            updateAgentMsg(thinkingId, Number.isInteger(event.position) ? `排队中，前面还有 ${event.position - 1} 个问题` : '排队中', true)
           } else if (event.status === 'admitted') {
             setPhase('running')
             setQueuePosition(null)
-            updateAgentMsg(thinkingId, '正在处理...', true)
+            updateAgentMsg(thinkingId, '正在处理', true)
           }
         } else if (event.type === 'delta') {
           streamedText += event.text
-          updateAgentMsg(thinkingId, streamedText, false)
+          if (streamedText.length >= FIRST_TEXT_LENGTH) updateAgentMsg(thinkingId, streamedText, false)
         } else if (event.type === 'stage') {
+          if (event.status === 'running') showStep(event.name === 'generate' && queried.size
+            ? `已查询${[...queried].join('和')}，正在整理回复` : STAGE_TEXT[event.name])
           setTrace((prev) => {
             const detail = prev?.execution_trace || { stages: [], tools: [], source_count: 0 }
             const stages = [...detail.stages]
@@ -400,6 +426,10 @@ function ChatPage() {
             return { ...prev, execution_trace: { ...detail, stages } }
           })
         } else if (event.type === 'tool') {
+          const subject = TOOL_SUBJECT[event.name]
+          if (subject && event.status === 'failed') queried.delete(subject)
+          else if (subject) queried.add(subject)
+          if (event.status === 'running' && queried.size) showStep(`正在查询${[...queried].join('和')}`)
           setTrace((prev) => {
             const detail = prev?.execution_trace || { stages: [], tools: [], source_count: 0 }
             const tools = [...detail.tools]
@@ -413,28 +443,18 @@ function ChatPage() {
       if (!data) throw new Error('未收到完整回复')
       setTrace({ ...data.metadata, sources: data.sources || [] })
 
-      if (data.status === 'human_chat' || humanMode) {
-        loadingMsgIdRef.current = thinkingId
-        updateAgentMsg(thinkingId, '消息已发送，等待客服回复...', true, true)
-        if (!humanMode) {
-          // 首次进入人工模式：重置基线后再 setHumanMode
-          enterHumanMode()
-        }
+      if (data.status === 'human_chat') {
+        setMessages((prev) => prev.filter((m) => m.id !== thinkingId))
+        if (!humanMode) setHumanMode(true)
         return
       }
 
       setHumanMode(false)
-      updateAgentMsg(thinkingId, resolveDisplayReply(data), false, false)
-      const receipt = receiptOf(data)
-      const turnTrace = { ...data.metadata, sources: data.sources || [] }
-      setMessages((prev) => prev.map((msg) => (msg.id === thinkingId ? { ...msg, receipt, trace: turnTrace } : msg)))
-
-      if (data.ticket_offer) {
-        setTicketOffer(data.ticket_offer)
-      }
-      if (data.human_offer) {
-        setHumanOffer(data.human_offer)
-      }
+      setMessages((prev) => prev.map((msg) => msg.id === thinkingId
+        ? { ...msg, content: resolveDisplayReply(data), loading: false, isHuman: false, answered: data.metadata?.reply_generation?.mode === 'grounded_llm' }
+        : msg))
+      setTicketOffer(data.ticket_offer || null)
+      setHumanOffer(data.human_offer || null)
     } catch (err) {
       const aborted = err?.name === 'AbortError'
       if (aborted && !timedOut) {
@@ -442,13 +462,15 @@ function ChatPage() {
         updateAgentMsg(thinkingId, streamedText || '已停止本次回复。', false)
       } else if (aborted) {
         setTraceError('等待时间过长，本轮未完成。')
-        updateAgentMsg(thinkingId, '等待时间过长，请稍后重试。', false)
+        updateAgentMsg(thinkingId, streamedText ? `${streamedText}\n\n（回复超时）` : '等待时间过长，请稍后重试。', false)
         allowRetry()
       } else {
+        const detail = err instanceof TypeError ? '网络连接异常，请检查网络后重试。'
+          : err instanceof SyntaxError ? '回复格式异常，请稍后重试。' : err?.message || '回复未完成，请稍后重试。'
         setTraceError(traceErrorFor(err?.code))
         updateAgentMsg(
           thinkingId,
-          err?.partial ? `${streamedText}\n\n（${err.message}）` : err?.message || '网络异常，请稍后重试',
+          streamedText ? `${streamedText}\n\n（${detail}）` : detail,
           false,
         )
         if (err?.code !== 'turn_cancelled') allowRetry()
@@ -457,7 +479,6 @@ function ChatPage() {
       clearTimeout(timeoutId)
       if (controllerRef.current === controller) controllerRef.current = null
       setSending(false)
-      setLiveId(null)
       setPhase('idle')
       setQueuePosition(null)
     }
@@ -479,8 +500,7 @@ function ChatPage() {
       lastFailedRef.current = null
       setEnded(true); setInput(''); setHumanMode(false); setTicketOffer(null); setHumanOffer(null)
       setMessages((previous) => previous.filter((item) => !item.loading))
-      loadingMsgIdRef.current = null
-      message.success('对话已结束，聊天记录和工单继续保留。')
+      message.success('对话已结束')
     } catch (error) { message.error(error.message || '结束对话失败，请重试。') }
     finally { setEnding(false) }
   }
@@ -491,12 +511,13 @@ function ChatPage() {
     setSessionId(newSessionId(player.uid))
     setMessages(INITIAL_MESSAGES); setInput(''); setTrace(null); setTraceError('')
     setStartedAt(0); setHumanMode(false); setEnded(false); setTicketOffer(null); setHumanOffer(null)
-    seenHistoryCountRef.current = 0; loadingMsgIdRef.current = null
+    seenHistoryCountRef.current = 0
   }
 
   // 同一个确认卡片的重试沿用同一请求 ID，服务端据此返回首次结果，不会重复建单或重复转人工
   const confirmIdsRef = useRef({})
   const confirmRequestId = (kind, offer, confirmed) => {
+    if (offer?.offer_id) return offer.offer_id
     const key = `${kind}:${sessionId}:${offer?.summary || ''}:${confirmed}`
     confirmIdsRef.current[key] ||= newRequestId()
     return confirmIdsRef.current[key]
@@ -509,11 +530,11 @@ function ChatPage() {
       const res = await apiFetch('/chat/ticket-confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, confirmed, client_request_id: confirmRequestId('ticket', ticketOffer, confirmed) }),
+        body: JSON.stringify({ session_id: sessionId, confirmed, offer_id: ticketOffer.offer_id, client_request_id: confirmRequestId('ticket', ticketOffer, confirmed) }),
       })
       if (!res.ok) {
         const err = await readError(res, '操作失败，请稍后重试')
-        if (res.status === 409 || res.status === 429 || res.status === 503) {
+        if (res.status === 409 || res.status === 429 || res.status >= 500) {
           message.warning(err.message)
           return
         }
@@ -531,18 +552,17 @@ function ChatPage() {
 
       const resultMsg = confirmed
         ? data.status === 'existing'
-          ? data.message || `已有工单 ${data.ticket_id}，已为您加急，无需重复创建。`
+          ? data.message || `这个问题已有工单 ${data.ticket_id}，已为您加急。`
           : data.status === 'created'
-          ? `工单已创建，工单号 ${data.ticket_id}，预计 ${data.estimated_response || '3-5个工作日'}内处理。可以在「我的工单」查看进度。`
-          : '工单创建失败，可以再点一次「创建工单」重试。'
-        : '好的，已取消工单创建。如需帮助随时告知。'
+          ? `工单 ${data.ticket_id} 已提交，预计 ${data.estimated_response || '3-5个工作日'}内处理。`
+          : '工单没有创建成功，请再试一次。'
+        : '好的，先不创建工单。'
 
       setMessages((prev) => [
         ...prev,
         { id: Date.now(), role: 'agent', content: resultMsg },
       ])
     } catch {
-      setTicketOffer(null)
       setMessages((prev) => [
         ...prev,
         { id: Date.now(), role: 'agent', content: '操作失败，请稍后重试' },
@@ -552,6 +572,25 @@ function ChatPage() {
     }
   }
 
+  /** 「没解决」：服务端记下这一轮问答，并给出转人工选项 */
+  const reportUnsolved = async () => {
+    if (reporting) return
+    setReporting(true)
+    try {
+      const res = await apiFetch('/chat/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId }),
+      })
+      if (!res.ok) throw new Error((await readError(res, '反馈没有提交成功，请稍后再试')).message)
+      const data = await res.json()
+      setMessages((prev) => prev.map((msg) => msg.answered ? { ...msg, answered: false } : msg))
+      setHumanOffer(data.human_offer || null)
+      message.success('已反馈')
+    } catch (error) { message.error(error instanceof TypeError ? '网络异常，请稍后再试' : error.message) }
+    finally { setReporting(false) }
+  }
+
   const handleHumanConfirm = async (confirmed) => {
     if (humanConfirming) return
     setHumanConfirming(true)
@@ -559,11 +598,11 @@ function ChatPage() {
       const res = await apiFetch('/chat/human-confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, confirmed, client_request_id: confirmRequestId('human', humanOffer, confirmed) }),
+        body: JSON.stringify({ session_id: sessionId, confirmed, offer_id: humanOffer.offer_id, client_request_id: confirmRequestId('human', humanOffer, confirmed) }),
       })
       if (!res.ok) {
         const err = await readError(res, '操作失败，请稍后重试')
-        if (res.status === 409 || res.status === 429 || res.status === 503) {
+        if (res.status === 409 || res.status === 429 || res.status >= 500) {
           message.warning(err.message)
           return
         }
@@ -579,27 +618,24 @@ function ChatPage() {
       setHumanOffer(null)
 
       if (confirmed && data.status === 'entered') {
-        const enterMsg = '已为您转接人工客服，请稍候，客服将尽快回复您。'
         setMessages((prev) => [
           ...prev,
-          { id: Date.now(), role: 'agent', content: enterMsg, isHuman: true },
+          { id: Date.now(), role: 'agent', content: TRANSFERRING, isHuman: true },
         ])
-        // 设置基线后进入人工模式，防止把已有历史当新消息重复展示
-        await enterHumanMode()
+        setHumanMode(true)
         return
       }
 
       const resultMsg =
         confirmed
           ? '转人工失败，请稍后重试'
-          : '好的，已取消转人工。如需帮助随时告知。'
+          : '好的，先不转人工。'
 
       setMessages((prev) => [
         ...prev,
         { id: Date.now(), role: 'agent', content: resultMsg },
       ])
     } catch {
-      setHumanOffer(null)
       setMessages((prev) => [
         ...prev,
         { id: Date.now(), role: 'agent', content: '操作失败，请稍后重试' },
@@ -614,144 +650,178 @@ function ChatPage() {
   // Examples land in the input with focus, so Enter sends them and the player can still edit first.
   const applyExample = (text) => {
     setInput(text)
-    setExamplesOpen(false)
-    inputRef.current?.focus({ preventScroll: true })
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      composerRef.current?.animate([{ backgroundColor: 'var(--accent-soft)' }, { backgroundColor: 'white' }], 400)
+    }
+    if (examplesOpen) {
+      setFocusAfterExamples(true)
+      setExamplesOpen(false)
+    } else {
+      inputRef.current?.focus({ preventScroll: true })
+    }
   }
 
-  useGlass(composerRef, { scale: 22, aberration: 1.2, blur: 3, elasticity: 0 })
 
   const scenario = DEMO_SCENARIOS[player.uid] || DEMO_SCENARIOS['10001']
   const suggestions = [...scenario.questions, '我上次那个问题解决没有？'].slice(0, 4)
   const fresh = messages.length === 1 && messages[0].id === INITIAL_MESSAGES[0].id && !ended
   const busyConfirming = ticketConfirming || humanConfirming
-  const canType = !ended && !ending
-  const showStrip = compactLayout && !fresh && !sending && !ended && !input
-  const composerHint = ended
-    ? '对话已结束，开始新对话后可以继续咨询。'
-    : humanMode ? '人工客服接待中，消息会直接发给客服。' : 'Enter 发送，Shift + Enter 换行'
+  const canType = !ended && !ending && !ticketConfirming && !humanConfirming
+  const showStrip = compactLayout && !fresh && !ended
+  const revealing = replyId != null && !reduced && !ended && !ending && !traceError && !humanMode
+    && messages.at(-1)?.id === replyId
   const waitingOf = (msg) => String(msg.content || '').replace(/[.。…]+$/, '')
+  const isNotice = (msg) => Boolean(msg?.isHuman) && String(msg.content).startsWith(SYSTEM_PREFIX)
+  const canReport = (msg) => msg.answered && msg.id === messages.at(-1)?.id && !sending && !revealing
+    && !ended && !ending && !humanMode && !ticketOffer && !humanOffer
+  const agentJoined = messages.some((msg) => msg.isHuman && msg.content === JOINED)
 
   const renderMessage = (msg, index) => {
+    if (index === 0 && msg.id === INITIAL_MESSAGES[0].id) {
+      return <Greeting key={msg.id} text={displayText(msg.content)} />
+    }
     const prev = messages[index - 1]
     if (msg.role === 'user') {
-      return <div key={msg.id} className="msg msg-user message-item user"><div className="msg-bubble">{msg.content}</div></div>
+      return <div key={msg.id} className="msg msg-user message-item user"><div className="msg-bubble">{displayText(msg.content)}</div></div>
     }
+    // One line follows the handoff: waiting first, then connected.
+    if (msg.content === TRANSFERRING && agentJoined) return null
+    if (isNotice(msg)) return <p key={msg.id} className="msg-notice">{msg.content.slice(SYSTEM_PREFIX.length)}</p>
     const human = msg.isHuman
-    const firstOfRun = !prev || prev.role === 'user' || Boolean(prev.isHuman) !== Boolean(human)
-    const live = msg.id === liveId
+    const firstOfRun = !prev || prev.role === 'user' || isNotice(prev) || Boolean(prev.isHuman) !== Boolean(human)
+    const live = sending && msg.id === replyId
+    const animate = revealing && msg.id === replyId
+    const text = displayText(String(msg.content ?? ''))
     return (
-      <div key={msg.id} className={`msg msg-${human ? 'human' : 'agent'} message-item agent${firstOfRun ? ' is-first' : ''}`} aria-busy={live || undefined}>
-        <span className="msg-avatar" aria-hidden="true">{firstOfRun && (human ? <CustomerServiceOutlined /> : <BrandMark size={16} />)}</span>
+      <div key={msg.id} className={`msg msg-${human ? 'human' : 'agent'} message-item agent${firstOfRun ? ' is-first' : ''}`} aria-busy={live || animate || undefined}>
+        <span className="msg-avatar" aria-hidden="true">{firstOfRun && (human ? <CustomerServiceOutlined /> : <BrandMark size={28} />)}</span>
         <div className="msg-main">
-          {firstOfRun && <span className="msg-who">{human ? '人工客服' : '客服助手'}</span>}
-          {!human && (live || msg.trace || msg.receipt) && (
-            <ProcessRow live={live} trace={live ? trace : msg.trace} receipt={msg.receipt} waiting={waitingOf(msg)} />
-          )}
+          {firstOfRun && <div className="msg-who">
+            <span className="msg-author">{human ? '人工客服' : '客服助手'}</span>
+            {!msg.loading && !animate && !live && <CopyReply text={text} />}
+          </div>}
           {msg.loading ? (
-            human && <div className="msg-text is-waiting"><span className="typing" aria-hidden="true"><i /><i /><i /></span>{waitingOf(msg)}</div>
+            <div className="msg-text is-waiting" role="status">
+              <span className="typing" aria-hidden="true"><i /><i /><i /></span>
+              <span className="waiting-step" key={waitingOf(msg)}>{waitingOf(msg)}</span>
+            </div>
           ) : (
-            <div className="msg-text"><StreamingText text={String(msg.content)} live={live} /></div>
+            <div className="msg-text"><StreamingText text={text} live={live} animate={animate} onSettled={finishReveal} /></div>
           )}
+          {canReport(msg) && <Glass className="btn btn-sm unsolved" disabled={reporting} onClick={reportUnsolved}>没解决</Glass>}
         </div>
       </div>
     )
   }
 
   return (
-    <div className="chat-page">
+    <div className="chat-page" data-left={leftOpen} data-right={rightOpen}>
       <div className="chat-examples" id="chat-examples">
-        <ExamplePanel uid={player.uid} onUse={applyExample} />
+        <ExamplePanel uid={player.uid} onUse={applyExample} input={input} disabled={!canType} />
       </div>
 
       <section className="convo material-sheet chat-card" id="chat-conversation" aria-label="与客服的对话">
         <header className="convo-head">
           <div className="convo-agent">
-            <span className={`agent-avatar${humanMode ? ' is-human' : ''}`} aria-hidden="true">{humanMode ? <CustomerServiceOutlined /> : <BrandMark size={20} />}</span>
+            {!compactLayout && <PanelButton side="left" open={leftOpen} toggle={() => setLeftOpen(!leftOpen)} />}
             <div>
-              <h1>{humanMode ? '人工客服' : '客服助手'}</h1>
-              <p className="convo-state" role="status">
-                {ended ? '本次对话已结束' : humanMode ? '人工客服已接入，助手暂停自动回复' : '由 AI 接待，需要时可以转人工客服'}
-              </p>
+              <h1>{humanMode ? '人工客服' : '客服对话'}</h1>
+              {(ended || humanMode) && <p className="convo-state" role="status">
+                {ended ? '已结束' : agentJoined ? '已接入' : '等待接入'}
+              </p>}
             </div>
           </div>
           <div className="convo-actions">
-            <button type="button" className="btn btn-quiet btn-sm" onClick={() => setProfileOpen(true)}><UserOutlined aria-hidden="true" />账号资料</button>
+            <Glass ref={profileTrigger} className="btn btn-quiet btn-sm" onClick={() => setProfileOpen(true)}><UserOutlined aria-hidden="true" />账号资料</Glass>
             {ended
-              ? <button type="button" className="btn btn-sm btn-primary" onClick={startConversation} disabled={sending || ending}>开始新对话</button>
-              : <button type="button" className="btn btn-quiet btn-sm" onClick={endConversation} disabled={ending || busyConfirming}>{ending ? '正在结束…' : '结束对话'}</button>}
+              ? <Glass tone="accent" className="btn btn-sm btn-primary" onClick={startConversation} disabled={sending || ending}>开始新对话</Glass>
+              : <Glass className="btn btn-quiet btn-sm" onClick={endConversation} disabled={ending || busyConfirming}><CloseCircleOutlined aria-hidden="true" />{ending ? '正在结束…' : '结束对话'}</Glass>}
+            {!compactLayout && <PanelButton side="right" open={rightOpen} toggle={() => setRightOpen(!rightOpen)} />}
           </div>
         </header>
 
-        <div className="thread message-list" ref={threadRef} onScroll={onThreadScroll} onClickCapture={onThreadClick} role="log" aria-live="polite" aria-relevant="additions">
+        <div className="thread message-list" ref={threadRef} onScroll={onThreadScroll} role="log" aria-live="polite" aria-relevant="additions">
           <div className="thread-inner" ref={threadInnerRef}>
             {fresh ? (
               <div className="welcome">
-                <span className="welcome-mark" aria-hidden="true"><BrandMark size={30} /></span>
-                <h2>你好，{player.nickname}</h2>
-                <p>{messages[0].content}</p>
+                <Greeting text={displayText(messages[0].content)} />
                 <div className="welcome-grid">
                   {suggestions.map((q) => (
-                    <button type="button" key={q} className="welcome-card example-question" onClick={() => handleSend(q)}>
+                    <button type="button" key={q} className="welcome-card example-question" onClick={() => applyExample(q)}>
                       <span>{q}</span><ArrowUpOutlined aria-hidden="true" />
                     </button>
                   ))}
                 </div>
-                <p className="welcome-note">这个账号的场景：{scenario.title}，{scenario.description}</p>
               </div>
             ) : messages.map(renderMessage)}
 
-            {humanOffer && (
+            {humanOffer && !revealing && (
               <div className="offer" role="group" aria-label="是否转接人工客服">
-                <p className="offer-title">{humanOffer.display_text || '要转接人工客服吗？'}</p>
-                <p className="offer-note">确认后由人工客服接手，助手不再自动回复。</p>
+                <p className="offer-title">{displayText(humanOffer.display_text) || '转接人工客服？'}</p>
+                {humanOffer.summary && <p className="offer-summary">{displayText(humanOffer.summary)}</p>}
                 <div className="offer-actions">
-                  <Glass tone="accent" disabled={humanConfirming} onClick={() => handleHumanConfirm(true)}>{humanConfirming ? '正在转接…' : '转接人工'}</Glass>
-                  <button type="button" className="btn" disabled={humanConfirming} onClick={() => handleHumanConfirm(false)}>暂不需要</button>
+                  <Glass tone="accent" className="btn btn-primary" disabled={humanConfirming || sending || ending} onClick={() => handleHumanConfirm(true)}>{humanConfirming ? '正在转接…' : '转接人工'}</Glass>
+                  <Glass className="btn" disabled={humanConfirming || sending || ending} onClick={() => handleHumanConfirm(false)}>暂不需要</Glass>
                 </div>
               </div>
             )}
-            {ticketOffer && (
+            {ticketOffer && !revealing && (
               <div className="offer" role="group" aria-label="是否创建工单">
-                <p className="offer-title">{ticketOffer.display_text || '要为这个问题创建工单吗？'}</p>
-                <p className="offer-note">确认后用这段对话生成工单，进度可以在「我的工单」查看。</p>
+                <p className="offer-title">{displayText(ticketOffer.display_text) || '确认工单内容'}</p>
+                {ticketOffer.summary && <p className="offer-summary">{displayText(ticketOffer.summary)}</p>}
                 <div className="offer-actions">
-                  <Glass tone="accent" disabled={ticketConfirming} onClick={() => handleTicketConfirm(true)}>{ticketConfirming ? '正在创建…' : '创建工单'}</Glass>
-                  <button type="button" className="btn" disabled={ticketConfirming} onClick={() => handleTicketConfirm(false)}>暂不需要</button>
+                  <Glass tone="accent" className="btn btn-primary" disabled={ticketConfirming || sending || ending} onClick={() => handleTicketConfirm(true)}>{ticketConfirming ? '正在创建…' : '创建工单'}</Glass>
+                  <Glass className="btn" disabled={ticketConfirming || sending || ending} onClick={() => handleTicketConfirm(false)}>暂不需要</Glass>
                 </div>
               </div>
             )}
-            <div ref={listEndRef} />
           </div>
         </div>
 
         <div className="composer-dock">
-          {hasNew && <Glass className="jump-latest" onClick={jumpToLatest} glass={{ scale: 30, elasticity: 0.1 }}><ArrowDownOutlined aria-hidden="true" />新消息</Glass>}
+          {hasNew && <Glass className="btn jump-latest" onClick={jumpToLatest}><ArrowDownOutlined aria-hidden="true" />新消息</Glass>}
           {showStrip && (
             <div className="suggest-strip" aria-label="示例问题">
+              <button type="button" ref={examplesTrigger} className="suggest-chip is-more" onClick={() => setExamplesOpen(true)}><AppstoreOutlined aria-hidden="true" />快捷提问</button>
               {suggestions.map((q) => <button type="button" key={q} className="suggest-chip" onClick={() => applyExample(q)}>{q}</button>)}
-              <button type="button" className="suggest-chip is-more" onClick={() => setExamplesOpen(true)}><AppstoreOutlined aria-hidden="true" />全部示例</button>
             </div>
           )}
-          <div className={`composer lg lg--clear${canType ? '' : ' is-disabled'}`} ref={composerRef}>
-            <span className="lg__warp" aria-hidden="true" />
+          <div className={`composer${canType ? '' : ' is-disabled'}`} ref={composerRef}
+            onClick={event => { if (!event.target.closest('button')) inputRef.current?.focus() }}>
             <label htmlFor="chat-input" className="sr-only">输入问题</label>
             <Input.TextArea
               id="chat-input"
+              aria-invalid={excess > 0 || undefined}
+              aria-describedby={excess > 0 ? 'chat-limit' : undefined}
               ref={inputRef}
               variant="borderless"
               autoSize={{ minRows: 1, maxRows: 5 }}
               value={input}
               disabled={!canType}
-              placeholder={ended ? '对话已结束' : humanMode ? '继续向人工客服描述问题' : '描述你遇到的问题'}
+              placeholder={ended ? '对话已结束' : humanMode ? '回复人工客服…' : '描述你遇到的问题…'}
               onChange={(e) => setInput(e.target.value)}
               onPressEnter={(e) => { if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); handleSend() } }}
             />
-            {sending
-              ? <Glass className="composer-send is-stop" onClick={stopSending} disabled={ending} aria-label="停止回复" glass={{ scale: 36, elasticity: 0.2 }}><span className="stop-glyph" aria-hidden="true" /></Glass>
-              : <Glass tone="accent" className="composer-send" onClick={() => handleSend()} disabled={!canType || !input.trim()} aria-label="发送" glass={{ scale: 36, elasticity: 0.2 }}><ArrowUpOutlined aria-hidden="true" /></Glass>}
-            <span className="lg__rim" aria-hidden="true" />
+            <div className="composer-tools">
+              {!ended && <p className="composer-hint"><kbd>Enter</kbd> 发送 <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</p>}
+              {sending ? (
+                <Glass className="btn composer-send is-stop" onClick={stopSending} disabled={ending} aria-label="停止回复" title="停止回复">
+                  <span className="stop-glyph" aria-hidden="true" />
+                </Glass>
+              ) : revealing && !input.trim() ? (
+                <Glass className="btn composer-send is-skip" onClick={finishReveal} aria-label="直接显示完整回复" title="直接显示完整回复">
+                  <DoubleRightOutlined aria-hidden="true" />
+                </Glass>
+              ) : (
+                <Glass tone="accent" className="btn btn-primary composer-send" onClick={handleSend} disabled={!canType || !textToSend || excess > 0} aria-label="发送">
+                  <ArrowUpOutlined aria-hidden="true" />
+                </Glass>
+              )}
+            </div>
           </div>
-          <p className="composer-hint">{composerHint}</p>
+          {excess > 0 && <p className="composer-error" role="status" id="chat-limit">
+            每次最多发送 {MESSAGE_LIMIT} 个字符，请删减 {excess} 个字符或分段发送。
+          </p>}
         </div>
       </section>
 
@@ -760,10 +830,13 @@ function ChatPage() {
           startedAt={startedAt} error={traceError} humanMode={humanMode} />
       </div>
 
-      {compactLayout && <Drawer title="示例问题" placement="bottom" height="72dvh" open={examplesOpen} onClose={() => setExamplesOpen(false)} className="examples-sheet">
-        <ExamplePanel uid={player.uid} onUse={applyExample} />
-      </Drawer>}
-      {profileOpen && <Suspense fallback={<div role="status" className="player-notice">正在打开账号资料…</div>}><AccountProfileDrawer player={profile || player} loading={profileLoading} onClose={() => setProfileOpen(false)} /></Suspense>}
+      {compactLayout && <SupportDrawer title="示例问题" placement="bottom" size="80dvh" open={examplesOpen}
+        onClose={() => setExamplesOpen(false)} className="examples-sheet"
+        returnFocus={focusAfterExamples ? inputRef : examplesTrigger}
+        afterOpenChange={open => { if (!open) setFocusAfterExamples(false) }}>
+        <ExamplePanel uid={player.uid} onUse={applyExample} input={input} disabled={!canType} />
+      </SupportDrawer>}
+      {profileOpen !== null && <Suspense fallback={<div role="status" className="player-notice">正在打开账号资料…</div>}><AccountProfileDrawer open={profileOpen} returnFocus={profileTrigger} player={profile || player} loading={profileLoading} onClose={() => setProfileOpen(false)} /></Suspense>}
     </div>
   )
 }

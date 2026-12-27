@@ -107,10 +107,12 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             issue_type = tc["args"].get("issue_type", "other")
             summary = tc["args"].get("summary", "")
             from app.core.blocking import run_blocking
-            from app.services.ticket_service import expedite_existing_ticket, existing_ticket_reply
+            from app.services.ticket_service import expedite_existing_ticket, existing_ticket_reply, find_existing_ticket
             emit_event({'type': 'tool', 'id': tc['id'], 'name': 'check_ticket', 'label': '检查重复工单', 'status': 'running'})
             try:
-                existing = await run_blocking(expedite_existing_ticket, state.get('user_id', ''), issue_type, summary)
+                # 重测只看会怎么答，不能真的给玩家的工单加急。
+                check = find_existing_ticket if metadata.get("read_only") else expedite_existing_ticket
+                existing = await run_blocking(check, state.get('user_id', ''), issue_type, summary)
                 reply = existing_ticket_reply(existing.ticket_id) if existing else None
                 status = 'completed'
             except Exception:
@@ -129,11 +131,12 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             metadata["ticket_offer_pending"] = True
             return {
                 "ticket_offer": {
+                    "offer_id": uuid4().hex,
                     "issue_type": issue_type,
                     "summary": summary,
                 },
                 "messages": [ToolMessage(
-                    content="已生成工单确认选项，用户将看到「是/否」按钮。请生成一条自然的过渡回复，告知用户问题已整理完毕，等待其确认是否需要创建工单。",
+                    content="工单尚未提交。界面会在你的回复后面显示工单内容和「创建工单」按钮，由用户自己确认。只回复一句短话，请用户核对后点「创建工单」；不重复工单内容，不描述界面。",
                     name="propose_ticket",
                     tool_call_id=tc["id"],
                 )],
@@ -147,12 +150,13 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             metadata["human_offer_pending"] = True
             return {
                 "human_offer": {
+                    "offer_id": uuid4().hex,
                     "summary": summary,
                 },
                 "messages": [ToolMessage(
-                    content="已生成转人工确认选项，用户将看到「是/否」按钮。"
-                            "请生成一条自然的过渡回复：先简要总结用户问题，"
-                            "再告知用户可通过按钮确认是否转人工。",
+                    content="目前尚未转接。界面会在你的回复后面显示「转接人工」按钮，由用户自己确认。"
+                            "只回复一句短话，例如「好的，点「转接人工」确认就行。」；不说已经发起或正在转接；"
+                            "不总结问题，不描述界面。",
                     name="propose_human_escalation",
                     tool_call_id=tc["id"],
                 )],

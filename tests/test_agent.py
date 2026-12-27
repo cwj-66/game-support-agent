@@ -385,9 +385,8 @@ class TestAgentNodes:
         with patch("agent.nodes.tool_exec.get_all_tools", return_value=[]):
             result = await tool_exec_node(state)
 
-        assert result.get("human_offer") == {
-            "summary": "充值未到账",
-        }
+        assert result["human_offer"]["summary"] == "充值未到账"
+        assert len(result["human_offer"]["offer_id"]) == 32
         assert "interrupt_info" not in result
         assert result["metadata"]["human_offer_pending"] is True
 

@@ -14,9 +14,7 @@ body {
 html {
   -webkit-text-size-adjust: 100%;
   background-color: var(--bg);
-  background-image:
-    radial-gradient(1100px 700px at 12% -10%, var(--bg-glow-a), transparent 70%),
-    radial-gradient(900px 600px at 100% 110%, var(--bg-glow-b), transparent 70%);
+  background-image: var(--bg-glow);
   background-attachment: fixed;
 }
 
@@ -108,9 +106,9 @@ textarea {
   *,
   *::before,
   *::after {
-    animation-duration: 1ms !important;
+    animation: none !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

@@ -82,6 +82,7 @@ cp .env.example .env
 
 - `DASHSCOPE_API_KEY`（Agent 模型调用使用）
 - `REASONING_MODEL_NAME` / `GENERATE_MODEL_NAME`
+- `EXTRACT_MODEL_NAME`：从知识片段里摘原文依据的模型，留空时与 `GENERATE_MODEL_NAME` 相同
 - `GAME_JWT_SECRET`（本地可用 `python scripts/generate_game_token.py --user-id 10001` 测 JWT）
 
 `.env.example` 默认使用 `qwen3.8-flash`（推理及知识抽取）、`qwen3.7-flash`（润色）和 `deepseek-v4.1-flash`（评测裁判）；实际运行以本机 `.env` 或容器环境变量为准。当前 `get_chat_model()` 使用 DashScope 兼容接口及 `DASHSCOPE_API_KEY`，只填写 `OPENAI_API_KEY` 并不会自动切换模型提供方。
@@ -194,6 +195,21 @@ GET   /api/v1/human/history/{session_id}
 - 模拟云端压测：`python scripts/load_test_mock.py`（不消耗真实 token，结果写入 `deploy/vultr/concurrency-results.json`）。
 
 ## Eval Framework
+
+### 人工客服的 AI 助手
+
+客服接入会话时生成接手摘要（`POST /human/assist/{session_id}`）：「已核实」由程序从工具记录里取，模型只概括问题和列出没有证据的说法。「生成草稿」（`POST /human/draft/{session_id}`）只填进输入框，不写入会话；没改过的草稿不会随「结束接待」发出。模型失败时照常人工回复。
+
+### 待改进问题
+
+玩家点「没解决」、查了文档但没有依据、转人工的问答会进入工作台「待改进问题」（表 `improvement_items`，启动时自动创建）。客服标注原因和正确答案后，可在页面上用原问题重测，也可导出成评测题：
+
+```
+python scripts/export_improvements.py
+python eval/evaluate.py --category imp
+```
+
+导出文件 `eval/improvements.json` 含会话内容，不提交到仓库。
 
 ### 评测类别
 

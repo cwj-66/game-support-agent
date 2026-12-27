@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 class TicketOffer(BaseModel):
     """工单创建确认请求，前端展示「是/否」按钮"""
+    offer_id: Optional[str] = None
     summary: str = Field(..., description="问题摘要，展示给用户确认")
     issue_type: str = Field(..., description="问题类型：account_ban/payment/bug/other")
     display_text: str = Field(default="是否为您生成工单？", description="展示文案")
@@ -15,6 +16,7 @@ class TicketOffer(BaseModel):
 
 class HumanOffer(BaseModel):
     """转人工确认请求，前端展示「是/否」按钮"""
+    offer_id: Optional[str] = None
     summary: str = Field(..., description="问题摘要，展示给用户和客服")
     display_text: str = Field(default="是否为你转人工？", description="展示文案")
 

@@ -10,8 +10,9 @@ const Glass = forwardRef(function Glass({ as: Tag = 'button', tone = 'clear', cl
   useImperativeHandle(ref, () => node.current)
   useGlass(node, glass)
   const extra = Tag === 'button' && !props.type ? { type: 'button' } : {}
+  const control = Tag === 'span' ? '' : 'lg-control '
   return (
-    <Tag ref={node} className={`lg lg--${tone} ${className}`.trim()} {...extra} {...props}>
+    <Tag ref={node} className={`${control}lg lg--${tone} ${className}`.trim()} {...extra} {...props}>
       <span className="lg__warp" aria-hidden="true" />
       <span className="lg__label">{children}</span>
       <span className="lg__rim" aria-hidden="true" />

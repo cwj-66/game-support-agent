@@ -31,7 +31,7 @@ def create_turn_input(
 ) -> Dict[str, Any]:
     """构造本轮 Agent 输入（增量 patch，非全量重置）"""
     return {
-        "messages": [HumanMessage(content=user_query)],
+        "messages": [HumanMessage(content=user_query, additional_kwargs={"timestamp": datetime.now(timezone.utc).isoformat()})],
         "user_query": user_query,
         "user_id": user_id,
         "session_id": session_id,

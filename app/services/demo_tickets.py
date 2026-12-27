@@ -43,6 +43,7 @@ class DemoTicketStore:
                     conn.execute('PRAGMA journal_mode=WAL').fetchone()
             conn.execute('CREATE TABLE IF NOT EXISTS demo_tickets (visitor TEXT, id TEXT, player TEXT, payload TEXT, PRIMARY KEY(visitor,id))')
             conn.execute('CREATE TABLE IF NOT EXISTS ticket_visitors (visitor TEXT PRIMARY KEY)')
+            conn.execute('CREATE TABLE IF NOT EXISTS ticket_requests (visitor TEXT, request_key TEXT, id TEXT, reused INTEGER, PRIMARY KEY(visitor,request_key))')
             conn.execute('BEGIN IMMEDIATE')
             if not conn.execute('SELECT 1 FROM ticket_visitors WHERE visitor=?', (self.visitor,)).fetchone():
                 seeds = json.loads(Path(__file__).with_name('demo_ticket_seeds.json').read_text(encoding='utf-8'))
@@ -112,18 +113,29 @@ class DemoTicketStore:
                     return self.follow_up(conn, ticket)
         return None
 
-    def create(self, player_uid, title, description, priority='P2', session_id=None, category=None):
+    def create(self, player_uid, title, description, priority='P2', session_id=None, category=None, request_key=None):
         with self.transaction() as conn:
+            if request_key:
+                row = conn.execute('SELECT payload,reused FROM ticket_requests JOIN demo_tickets USING(visitor,id) '
+                                   'WHERE visitor=? AND request_key=? AND player=?',
+                                   (self.visitor, request_key, player_uid)).fetchone()
+                if row:
+                    return Ticket(**json.loads(row[0]), reused=bool(row[1]))
             for ticket in self.rows(conn, player_uid):
                 if same_issue(ticket, category, description):
-                    return self.follow_up(conn, ticket)
-            ticket = Ticket(ticket_id='TK-' + datetime.now().strftime('%Y%m%d') + '-' + uuid.uuid4().hex[:12],
-                            player_uid=player_uid, title=title, description=description, priority=priority,
-                            session_id=session_id, category=category, status='processing')
-            self.save(conn, ticket)
+                    ticket = self.follow_up(conn, ticket)
+                    break
+            else:
+                ticket = Ticket(ticket_id='TK-' + datetime.now().strftime('%Y%m%d') + '-' + uuid.uuid4().hex[:12],
+                                player_uid=player_uid, title=title, description=description, priority=priority,
+                                session_id=session_id, category=category, status='processing')
+                self.save(conn, ticket)
+            if request_key:
+                conn.execute('INSERT INTO ticket_requests VALUES (?,?,?,?)',
+                             (self.visitor, request_key, ticket.ticket_id, ticket.reused))
             return ticket
 
-    def update(self, ticket_id, **fields):
+    def update(self, ticket_id, expected_status=None, expected_reply=None, **fields):
         original_id = ticket_id
         ticket_id = LEGACY_TICKET_IDS.get(ticket_id, ticket_id)
         with self.transaction() as conn:
@@ -133,8 +145,10 @@ class DemoTicketStore:
             if not row:
                 return None
             ticket = Ticket(**json.loads(row[0]))
+            if expected_status is not None and (ticket.status, ticket.agent_reply) != (expected_status, expected_reply):
+                return None
             data = {key: value for key, value in fields.items() if value is not None}
-            if 'status' in data:
+            if 'status' in data and data['status'] != ticket.status:
                 data['resolved_at'] = datetime.now().isoformat() if data['status'] == 'resolved' else None
             ticket = Ticket(**{**ticket.model_dump(), **data})
             self.save(conn, ticket)

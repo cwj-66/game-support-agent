@@ -30,7 +30,8 @@ from agent.checkpointer import get_checkpointer
 from app.services.admission import AdmissionTicket
 from app.services.idempotency import load_result, save_result, valid_request_id
 from app.services.pending_store import add_pending, get_pending
-from app.services.execution_trace import public_execution_trace
+from app.services.execution_trace import public_execution_trace, public_knowledge_evidence
+from app.services.improvements import record, record_missing_evidence
 from app.services.human_chat import (
     append_user_message,
     append_agent_message,
@@ -67,29 +68,44 @@ def _normalize_response(
         return text
     if human_offer:
         return (
-            "很抱歉没能为您解决问题。您可通过下方按钮确认是否转接人工客服，"
-            "也可以继续向我求助。"
+            "这个问题我处理不了，需要转人工客服吗？"
         )
     if ticket_offer:
         return (
-            "很抱歉没能为您解决问题。您可通过下方按钮确认是否创建工单，"
-            "也可以继续向我求助。"
+            "需要为这个问题创建工单吗？"
         )
-    return "很抱歉没能为您解决问题，您可以继续向我求助。"
+    return "抱歉，这次没有答上来，请换个说法再问一次。"
 
 
 async def _human_mode_active(session_id: str) -> bool:
     return bool(await get_pending(session_id) or await is_human_mode(session_id))
 
 
+async def _restore_pending(session_id: str) -> dict | None:
+    """在会话锁内复核 checkpoint，避免恢复已经结束的接待。"""
+    pending = await get_pending(session_id)
+    if pending:
+        return pending
+    values = await _load_channel_values(session_id)
+    if not values.get("human_mode"):
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    pending = {"session_id": session_id, "user_id": values.get("user_id", ""),
+               "user_query": values.get("user_query", ""), "waiting_for": "human_chat",
+               "timestamp": now, "last_user_at": now}
+    await add_pending(session_id, pending)
+    return pending
+
+
 async def _send_human_message(session_id: str, message: str, start: float) -> ChatResponse:
     """人工接待中：消息直接写入 checkpoint，不调用模型，不占全站问答名额。"""
     try:
+        pending = await _restore_pending(session_id)
+        if not pending:
+            raise RuntimeError("human session closed")
+        pending["last_user_at"] = datetime.now(timezone.utc).isoformat()
+        await add_pending(session_id, pending)
         await append_user_message(session_id, message)
-        pending = await get_pending(session_id)
-        if pending:
-            pending["last_user_at"] = datetime.now(timezone.utc).isoformat()
-            await add_pending(session_id, pending)
     except Exception:
         logger.exception("human message append failed for %s", session_id)
         raise AgentExecutionException("人工接待消息发送失败，请稍后重试")
@@ -112,12 +128,13 @@ def _build_chat_response(session_id: str, result: dict, start: float) -> ChatRes
     ticket_offer_obj = None
     if raw_ticket and isinstance(raw_ticket, dict):
         ticket_offer_obj = TicketOffer(
+            offer_id=raw_ticket.get("offer_id"),
             summary=raw_ticket.get("summary", ""),
             issue_type=raw_ticket.get("issue_type", "other"),
         )
     human_offer_obj = None
     if raw_human and isinstance(raw_human, dict):
-        human_offer_obj = HumanOffer(summary=raw_human.get("summary", ""))
+        human_offer_obj = HumanOffer(offer_id=raw_human.get("offer_id"), summary=raw_human.get("summary", ""))
     return ChatResponse(
         session_id=session_id,
         response=final_response,
@@ -127,11 +144,7 @@ def _build_chat_response(session_id: str, result: dict, start: float) -> ChatRes
         metadata={
             "execution_time_ms": int((time.perf_counter() - start) * 1000),
             "execution_trace": public_execution_trace(result),
-            "knowledge_evidence": {
-                "status": (result.get("metadata", {}).get("knowledge_result") or {}).get("evidence_status", "insufficient"),
-                "quote": (result.get("metadata", {}).get("knowledge_result") or {}).get("source_quote", "")
-                    if (result.get("metadata", {}).get("knowledge_result") or {}).get("has_answer") else "",
-            },
+            "knowledge_evidence": public_knowledge_evidence(result.get("metadata")),
         },
     )
 
@@ -179,6 +192,7 @@ async def send_message(
             finally:
                 await ticket.release()
             response = _build_chat_response(request.session_id, result, start)
+            record_missing_evidence(request.session_id, player.user_id, request.message, response.model_dump())
 
         await save_result(scope, request_id, response.model_dump())
         return response
@@ -227,7 +241,7 @@ async def get_chat_history(
             ChatHistoryItem(
                 role=role,
                 content=msg.content if isinstance(msg.content, str) else str(msg.content),
-                timestamp=checkpoint_ts,
+                timestamp=(msg.additional_kwargs or {}).get("timestamp") or checkpoint_ts,
                 is_human=is_human,
             )
         )
@@ -239,8 +253,8 @@ async def get_chat_history(
     )
 
 
-_IDLE_WARNING = "【系统提示】您好，请问还在吗？如果5分钟未回复，我们将结束本次会话。"
-_IDLE_CLOSED = "【系统提示】由于您长时间未回复，本次人工服务已自动结束。如需帮助请重新提问。"
+_IDLE_WARNING = "【系统提示】还在吗？5 分钟内没有回复会结束接待"
+_IDLE_CLOSED = "【系统提示】长时间没有回复，本次接待已结束"
 
 
 async def _idle_check(session_id: str, reply: str, ts_str: Optional[str]) -> tuple[str, bool]:
@@ -251,15 +265,21 @@ async def _idle_check(session_id: str, reply: str, ts_str: Optional[str]) -> tup
         elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(ts_str)).total_seconds()
     except (TypeError, ValueError):
         return reply, True
-    is_warning = "如果5分钟未回复" in reply
+    is_warning = reply == _IDLE_WARNING
     needs_close = is_warning and elapsed > 240
-    needs_warning = not is_warning and elapsed > 60 and "由于您长时间未回复" not in reply
+    needs_warning = not is_warning and elapsed > 60 and reply != _IDLE_CLOSED
     if not (needs_close or needs_warning):
         return reply, True
     guard = await try_session_lock(session_id)
     if guard is None:
         return reply, True
     try:
+        pending = await get_pending(session_id)
+        if not pending:
+            return reply, False
+        if any(pending.get(key) and datetime.fromisoformat(pending[key]) > datetime.fromisoformat(ts_str)
+               for key in ("last_user_at", "last_agent_at")):
+            return reply, True
         if needs_close:
             await append_agent_message(session_id, _IDLE_CLOSED)
             await close_human_session(session_id)
@@ -303,12 +323,16 @@ async def get_human_reply(
     channel_values = checkpoint_tuple.checkpoint.get("channel_values", {})
     messages = channel_values.get("messages", [])
 
+    human_active = await get_pending(session_id) is not None
+    if not human_active and channel_values.get("human_mode"):
+        async with session_guard(session_id):
+            human_active = bool(await _restore_pending(session_id))
+
     for msg in reversed(messages):
         if isinstance(msg, AIMessage):
             kwargs = msg.additional_kwargs or {}
             if kwargs.get("human_source"):
                 reply = msg.content if isinstance(msg.content, str) else str(msg.content)
-                human_active = await get_pending(session_id) is not None
                 if human_active:
                     reply, human_active = await _idle_check(session_id, reply, kwargs.get("timestamp"))
                 return {
@@ -318,7 +342,7 @@ async def get_human_reply(
                 }
             break
 
-    return {"status": "pending", "human_active": await get_pending(session_id) is not None}
+    return {"status": "pending", "human_active": human_active}
 
 
 def _sse_response(body: AsyncIterator[str]) -> StreamingResponse:
@@ -371,12 +395,16 @@ async def stream_chat(
         result = await _send_human_message(session_id, request.message, time.perf_counter())
         return {"type": "done", **result.model_dump()}
 
+    async def finish(payload: dict) -> None:
+        await save_result(scope, request_id, payload)
+        record_missing_evidence(session_id, player.user_id, request.message, payload)
+
     turn = StreamTurn(
         guard,
         None if human else ticket,
         agent_events=lambda: stream_agent_events(session_id, player.user_id, request.message),
         direct=direct,
-        on_done=lambda payload: save_result(scope, request_id, payload),
+        on_done=finish,
     )
     turn.arm_watchdog()
     return _sse_response(turn.events())
@@ -385,6 +413,7 @@ async def stream_chat(
 class TicketConfirmRequest(BaseModel):
     session_id: str
     confirmed: bool
+    offer_id: str | None = Field(default=None, max_length=64)
     client_request_id: Optional[str] = Field(default=None, max_length=64)
 
 
@@ -412,11 +441,11 @@ async def _load_channel_values(session_id: str) -> dict:
 
 
 async def _confirm_ticket(request: TicketConfirmRequest, player: CurrentPlayer) -> TicketConfirmResponse:
-    from app.core.checkpoint_helper import append_agent_reply, append_session_messages
+    from app.core.checkpoint_helper import append_agent_reply
 
     channel_values = await _load_channel_values(request.session_id)
     ticket_offer = channel_values.get("ticket_offer")
-    if not ticket_offer:
+    if not ticket_offer or (request.offer_id and request.offer_id != ticket_offer.get("offer_id")):
         raise HTTPException(status_code=400, detail="无待确认的工单请求")
 
     if not request.confirmed:
@@ -427,20 +456,16 @@ async def _confirm_ticket(request: TicketConfirmRequest, player: CurrentPlayer) 
         )
         return TicketConfirmResponse(status="cancelled")
 
-    # 决策：建单前先消费待确认状态，即使后续写回复失败，重试也不会再建第二张工单；建单失败时恢复。
-    await append_session_messages(request.session_id, [], extra_state={"ticket_offer": None})
-
+    # 保留确认卡直至建单成功。若写 checkpoint 中断，按提议 ID 找回同一张工单。
     from app.services.ticket_service import create_ticket_core
-    try:
-        result = await run_blocking(
-            create_ticket_core,
-            user_id=player.user_id,
-            issue_type=ticket_offer.get("issue_type", "other"),
-            description=ticket_offer.get("summary", ""),
-        )
-    except Exception:
-        await append_session_messages(request.session_id, [], extra_state={"ticket_offer": ticket_offer})
-        raise
+    offer_key = ticket_offer.get("offer_id") or valid_request_id(request.client_request_id)
+    result = await run_blocking(
+        create_ticket_core,
+        user_id=player.user_id,
+        issue_type=ticket_offer.get("issue_type", "other"),
+        description=ticket_offer.get("summary", ""),
+        request_key=f"confirm:{request.session_id}:{offer_key}" if offer_key else None,
+    )
     created = result.get("status") == "submitted" and bool(result.get("ticket_id"))
     existing = result.get('status') == 'existing' and bool(result.get('ticket_id'))
     ticket_id = result.get("ticket_id") if created or existing else None
@@ -487,7 +512,7 @@ async def confirm_ticket_offer(
     """处理工单创建确认（玩家点「是/否」）；同一请求 ID 重试返回首次结果，不会重复建单。"""
     require_session_owner(request.session_id, player)
     request_id = valid_request_id(request.client_request_id)
-    scope = f"ticket-confirm:{request.session_id}"
+    scope = f"ticket-confirm:{request.session_id}:{request.offer_id or ''}:{request.confirmed}"
     async with session_guard(request.session_id):
         cached = await load_result(scope, request_id)
         if cached:
@@ -501,6 +526,7 @@ async def confirm_ticket_offer(
 class HumanConfirmRequest(BaseModel):
     session_id: str
     confirmed: bool
+    offer_id: str | None = Field(default=None, max_length=64)
     client_request_id: Optional[str] = Field(default=None, max_length=64)
 
 
@@ -524,7 +550,7 @@ async def confirm_human_offer(
     from app.core.checkpoint_helper import append_agent_reply
 
     request_id = valid_request_id(request.client_request_id)
-    scope = f"human-confirm:{request.session_id}"
+    scope = f"human-confirm:{request.session_id}:{request.offer_id or ''}:{request.confirmed}"
     async with session_guard(request.session_id):
         cached = await load_result(scope, request_id)
         if cached:
@@ -532,7 +558,7 @@ async def confirm_human_offer(
 
         channel_values = await _load_channel_values(request.session_id)
         human_offer = channel_values.get("human_offer")
-        if not human_offer:
+        if not human_offer or (request.offer_id and request.offer_id != human_offer.get("offer_id")):
             raise HTTPException(status_code=400, detail="无待确认的转人工请求")
 
         if not request.confirmed:
@@ -544,9 +570,44 @@ async def confirm_human_offer(
             response = HumanConfirmResponse(status="cancelled")
         else:
             await enter_human_mode(request.session_id)
+            await record("handoff", request.session_id, player.user_id,
+                         human_offer.get("question") or human_offer.get("summary") or channel_values.get("user_query", ""),
+                         channel_values.get("final_response") or "", channel_values.get("messages"))
             response = HumanConfirmResponse(status="entered", summary=human_offer.get("summary"))
         await save_result(scope, request_id, response.model_dump())
         return response
+
+
+class FeedbackRequest(BaseModel):
+    session_id: str
+
+
+class FeedbackResponse(BaseModel):
+    status: str = "recorded"
+    human_offer: HumanOffer | None = None
+
+
+@router.post("/feedback", response_model=FeedbackResponse)
+async def report_unsolved(body: FeedbackRequest, player: CurrentPlayer = Depends(get_current_player)) -> FeedbackResponse:
+    """玩家点「没解决」：记下最近一轮问答，并给出转人工选项。问答内容取自服务端会话，不采用前端传值。"""
+    require_session_owner(body.session_id, player)
+    from uuid import uuid4
+    from app.core.checkpoint_helper import append_session_messages
+
+    async with session_guard(body.session_id):
+        values = await _load_channel_values(body.session_id)
+        question = values.get("user_query") or ""
+        if values.get("human_mode") or not question or not values.get("final_response"):
+            raise HTTPException(status_code=409, detail="现在没有可以反馈的回答")
+        if not await record("feedback", body.session_id, player.user_id, question,
+                            values["final_response"], values.get("messages")):
+            raise HTTPException(status_code=503, detail="反馈没有提交成功，请稍后再试")
+        if values.get("human_offer") or values.get("ticket_offer"):
+            return FeedbackResponse()
+        offer = {"offer_id": uuid4().hex, "summary": question, "question": question}
+        # 只登记转人工选项，不追加消息：客服和模型看到的仍是 AI 原来的回答。
+        await append_session_messages(body.session_id, [], {"human_offer": offer})
+        return FeedbackResponse(human_offer=HumanOffer(offer_id=offer["offer_id"], summary=question))
 
 
 class EndConversationRequest(BaseModel):

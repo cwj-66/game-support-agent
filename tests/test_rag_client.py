@@ -9,6 +9,29 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from agent.tools.rag_client import RAGClient
 
 
+@pytest.mark.asyncio
+async def test_index_unavailable_and_long_question():
+    client = RAGClient(base_url="http://unused")
+    with patch("httpx.AsyncClient.get", return_value=MagicMock(status_code=200, json=lambda: {"index_ready": False})), \
+         patch("httpx.AsyncClient.post", return_value=MagicMock(json=lambda: {"retrieve_mode": "none"})) as post:
+        assert (await client.health_check())["status"] == "degraded"
+        assert (await client.retrieve("长" * 2000))["error"] == "IndexUnavailable"
+        assert len(post.call_args.kwargs["json"]["question"]) == 500
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_index_change_invalidates_answer():
+    client = RAGClient(base_url="http://unused")
+    retrieve = AsyncMock(return_value={"sources": [{"text": "a"}], "index_version": "one"})
+    health = AsyncMock(return_value={"status": "healthy", "index_version": "two"})
+    with patch.object(client, "retrieve", retrieve), patch.object(client, "health_check", health), \
+         patch("agent.tools.knowledge_answer.answer_from_sources", AsyncMock(return_value={"has_answer": True})):
+        await client.query_knowledge("question")
+        await client.query_knowledge("question")
+        assert retrieve.await_count == 2
+
+
 class TestRAGClient:
     """RAG客户端测试"""
 

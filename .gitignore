@@ -60,6 +60,7 @@ data/real_rag_processed/
 # Eval generated reports
 eval/report_*
 eval/results/
+eval/improvements.json
 .eval/
 
 # Private interview preparation

@@ -1,5 +1,6 @@
 """客服回复生成节点。"""
 
+from datetime import datetime, timezone
 import logging
 import re
 from typing import Dict, Any
@@ -130,7 +131,7 @@ async def generate_response_node(state: AgentState) -> Dict[str, Any]:
         final_response = _polish_business_reply(final_response, state.get('user_query', ''))
         final_response = _chinese_knowledge_reply(final_response, state.get('user_query', ''))
 
-    ai_message = AIMessage(content=final_response)
+    ai_message = AIMessage(content=final_response, additional_kwargs={"timestamp": datetime.now(timezone.utc).isoformat()})
     if streaming and not tokens_emitted:
         # Only an explicit service failure uses a non-model message.
         emit_event({"type": "delta", "text": str(final_response)})

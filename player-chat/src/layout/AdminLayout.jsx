@@ -1,14 +1,39 @@
-import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
+import Glass from '../components/Glass'
+import GlassSelect from '../components/GlassSelect'
+import LiquidSelector from '../components/LiquidSelector'
+import { InboxOutlined, FileTextOutlined, FormOutlined, SafetyOutlined, StopOutlined, CreditCardOutlined, ToolOutlined, TrophyOutlined, CustomerServiceOutlined, QuestionCircleOutlined, ArrowLeftOutlined } from '@ant-design/icons'
+import { displayText } from '../displayText'
+import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { REVIEWER_ID } from '../adminAuth'
 import BrandMark from '../components/BrandMark'
 import '../pages/AdminPage.css'
 import { SUPPORT_TEAMS } from '../supportTeams'
 
+const icons = {
+  account_security: <SafetyOutlined />, ban_appeal: <StopOutlined />, payment: <CreditCardOutlined />,
+  technical: <ToolOutlined />, gameplay: <TrophyOutlined />, general: <CustomerServiceOutlined />,
+}
+
+const queues = [
+  { heading: '接待', to: '/admin', icon: <InboxOutlined />, label: '待接待会话' },
+  { to: '/admin/tickets', icon: <FileTextOutlined />, label: '全部工单' },
+  { to: '/admin/improvements', icon: <FormOutlined />, label: '待改进问题' },
+  ...SUPPORT_TEAMS.map((team, i) => ({
+    heading: i === 0 ? '工单队列' : null,
+    to: '/admin/tickets?queue=' + team.id,
+    title: displayText(team.description),
+    icon: icons[team.id],
+    label: team.name,
+  })),
+  { to: '/admin/tickets?queue=unassigned', icon: <QuestionCircleOutlined />, label: '待分派' },
+]
+
 function AdminLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const queue = new URLSearchParams(location.search).get('queue')
-  const itemClass = (active) => `admin-nav-item${active ? ' active' : ''}`
+  const path = location.pathname.toLowerCase().replace(/\/+$/, '')
+  const current = path === '/admin' ? path : path + (queue ? '?queue=' + queue : '')
 
   return (
     <div className="admin-layout">
@@ -17,33 +42,22 @@ function AdminLayout() {
           <BrandMark size={20} />
           <span>客服工作台</span>
         </div>
-        <nav className="admin-sidebar-nav" aria-label="客服工作台">
-          <h2 className="admin-nav-group">接待</h2>
-          <NavLink to="/admin" end className={({ isActive }) => itemClass(isActive && !queue)}>待接待会话</NavLink>
-          <NavLink to="/admin/tickets" className={({ isActive }) => itemClass(isActive && !queue)}>全部工单</NavLink>
-          <h2 className="admin-nav-group">工单队列</h2>
-          {SUPPORT_TEAMS.map((team) => <Link key={team.id}
-            className={itemClass(location.pathname === '/admin/tickets' && queue === team.id)}
-            to={`/admin/tickets?queue=${team.id}`} title={team.description}>{team.name}</Link>)}
-          <Link className={itemClass(queue === 'unassigned')} to="/admin/tickets?queue=unassigned">待分派</Link>
-        </nav>
+        <LiquidSelector vertical className="admin-sidebar-nav" label="客服工作台" items={queues} value={current} />
         <div className="admin-sidebar-footer">
           <span>当前客服 <span className="code">{REVIEWER_ID}</span></span>
-          <button type="button" className="btn btn-sm admin-exit-btn" onClick={() => navigate('/accounts')}>返回玩家端</button>
+          <Glass className="btn btn-sm admin-exit-btn" onClick={() => navigate('/chat')}><ArrowLeftOutlined />返回玩家端</Glass>
         </div>
       </aside>
-      <div className="admin-main material-sheet">
+      <main className="admin-main material-sheet">
         <nav className="admin-mobile-queues" aria-label="客服工作台导航">
           <label htmlFor="support-queue-navigation">客服工作台</label>
-          <select id="support-queue-navigation" value={location.pathname === '/admin' ? '/admin' : location.pathname + (queue ? `?queue=${queue}` : '')}
-            onChange={(event) => navigate(event.target.value)}>
-            <option value="/admin">待接待会话</option><option value="/admin/tickets">全部工单</option>
-            {SUPPORT_TEAMS.map((team) => <option key={team.id} value={`/admin/tickets?queue=${team.id}`}>{team.name}</option>)}
-            <option value="/admin/tickets?queue=unassigned">待分派</option>
-          </select>
+          <GlassSelect id="support-queue-navigation" value={current} onChange={to => navigate(to)}
+            popupMatchSelectWidth={194} listHeight={308}
+            options={queues.map(({ to, label }) => ({ value: to, label }))} />
+          <Glass as={Link} className="btn mobile-back" to="/chat" aria-label="返回玩家端"><ArrowLeftOutlined /></Glass>
         </nav>
         <Outlet />
-      </div>
+      </main>
     </div>
   )
 }

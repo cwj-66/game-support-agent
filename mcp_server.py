@@ -78,7 +78,7 @@ async def query_knowledge(question: str) -> dict:
     覆盖范围：游戏攻略/机制/活动、账号操作（注销/换绑/实名）、封号申诉、充值退款、投诉处理等。
     绝大多数用户问题都应优先使用此工具查询，包括封号、充值、退款等敏感问题。
 
-    流程：HTTP 检索片段 → 本服务 LLM 依据片段作答 → 再由 Agent generate 节点润色最终客服话术。
+    流程：HTTP 检索片段 → 本服务摘出并校验原文依据 → Agent generate 节点据此写回复。
 
     Args:
         question: 用户要查询的问题，例如"原神如何获得原石？"

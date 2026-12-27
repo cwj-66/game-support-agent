@@ -1,5 +1,6 @@
 """工单 MySQL 数据访问。"""
 
+import hashlib
 import json
 import random
 import time
@@ -61,11 +62,19 @@ def init_db() -> None:
         raise RuntimeError(
             "MySQL 不可用，请执行: docker compose up -d mysql"
         )
+    from app.repositories.improvements import CREATE_TABLE
     with get_mysql_conn() as conn:
         with conn.cursor() as cur:
+            cur.execute(CREATE_TABLE)
             cur.execute('''CREATE TABLE IF NOT EXISTS ticket_routing (
                 ticket_id VARCHAR(64) PRIMARY KEY, payload JSON NOT NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4''')
+            cur.execute("""CREATE TABLE IF NOT EXISTS ticket_requests (
+                request_key CHAR(64) PRIMARY KEY, ticket_id VARCHAR(64) NOT NULL, reused BOOLEAN DEFAULT FALSE
+            ) ENGINE=InnoDB""")
+            cur.execute("""CREATE TABLE IF NOT EXISTS ticket_player_locks (
+                player_uid VARCHAR(64) PRIMARY KEY
+            ) ENGINE=InnoDB""")
 
 
 def save_ticket_routing(ticket_id, routing):
@@ -85,27 +94,51 @@ def create_ticket(
     priority: str = "P2",
     session_id: Optional[str] = None,
     category: Optional[str] = None,
+    request_key: Optional[str] = None,
 ) -> Ticket:
     """创建新工单"""
     if store := current_store():
-        ticket = store.create(player_uid, title, description, priority, session_id, category)
+        ticket = store.create(player_uid, title, description, priority, session_id, category, request_key)
         from app.services.ticket_routing import route_created_ticket
         return route_created_ticket(ticket)
-    ticket_id = _generate_ticket_id()
+    from app.services.ticket_matching import same_issue
+
+    key = hashlib.sha256(request_key.encode()).hexdigest() if request_key else None
     with get_mysql_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO support_tickets
-                    (ticket_id, player_uid, title, description, category,
-                     priority, status, session_id)
-                VALUES (%s, %s, %s, %s, %s, %s, 'processing', %s)
-                """,
-                (ticket_id, player_uid, title, description, category, priority, session_id),
-            )
-    ticket = get_ticket(ticket_id)
-    if ticket is None:
-        raise RuntimeError(f"工单创建后读取失败: {ticket_id}")
+            # Serialize the check and insert even when this player has no tickets yet.
+            cur.execute("INSERT INTO ticket_player_locks VALUES (%s) ON DUPLICATE KEY UPDATE player_uid=player_uid",
+                        (player_uid,))
+            if key:
+                cur.execute("SELECT ticket_id,reused FROM ticket_requests WHERE request_key=%s", (key,))
+                saved = cur.fetchone()
+                if saved:
+                    cur.execute("SELECT t.*, r.payload AS routing_payload FROM support_tickets t "
+                                "LEFT JOIN ticket_routing r ON t.ticket_id=r.ticket_id "
+                                "WHERE t.ticket_id=%s AND t.player_uid=%s", (saved["ticket_id"], player_uid))
+                    return _row_to_ticket(cur.fetchone()).model_copy(update={"reused": bool(saved["reused"])})
+            ticket = None
+            if category:
+                cur.execute("SELECT * FROM support_tickets WHERE player_uid=%s AND status!='resolved' "
+                            "ORDER BY created_at DESC FOR UPDATE", (player_uid,))
+                for row in cur.fetchall():
+                    candidate = _row_to_ticket(row)
+                    if same_issue(candidate, category, description):
+                        cur.execute("UPDATE support_tickets SET priority='P0' WHERE ticket_id=%s", (candidate.ticket_id,))
+                        ticket = candidate.model_copy(update={"priority": "P0", "reused": True})
+                        break
+            if ticket is None:
+                ticket_id = _generate_ticket_id()
+                cur.execute(
+                    """INSERT INTO support_tickets
+                        (ticket_id, player_uid, title, description, category, priority, status, session_id)
+                        VALUES (%s, %s, %s, %s, %s, %s, 'processing', %s)""",
+                    (ticket_id, player_uid, title, description, category, priority, session_id),
+                )
+                cur.execute("SELECT * FROM support_tickets WHERE ticket_id=%s", (ticket_id,))
+                ticket = _row_to_ticket(cur.fetchone())
+            if key:
+                cur.execute("INSERT INTO ticket_requests VALUES (%s,%s,%s)", (key, ticket.ticket_id, ticket.reused))
     from app.services.ticket_routing import route_created_ticket
     return route_created_ticket(ticket)
 
@@ -184,10 +217,13 @@ def update_ticket(
     reviewer_id: Optional[str] = None,
     interrupt_reason: Optional[str] = None,
     tool_context: Optional[str] = None,
+    expected_status: Optional[str] = None,
+    expected_reply: Optional[str] = None,
 ) -> Optional[Ticket]:
     """更新工单字段"""
     if store := current_store():
-        return store.update(ticket_id, status=status, priority=priority, category=category,
+        return store.update(ticket_id, expected_status=expected_status, expected_reply=expected_reply,
+                            status=status, priority=priority, category=category,
                             agent_reply=agent_reply, human_reviewed=human_reviewed,
                             reviewer_id=reviewer_id, interrupt_reason=interrupt_reason, tool_context=tool_context)
     ticket_id = LEGACY_TICKET_IDS.get(ticket_id, ticket_id)
@@ -198,7 +234,7 @@ def update_ticket(
         sets.append("status = %s")
         params.append(status)
         if status == "resolved":
-            sets.append("resolved_at = NOW()")
+            sets.append("resolved_at = COALESCE(resolved_at, NOW())")
         else:
             sets.append("resolved_at = NULL")
     if priority is not None:
@@ -229,6 +265,11 @@ def update_ticket(
     params.append(ticket_id)
     with get_mysql_conn() as conn:
         with conn.cursor() as cur:
+            if expected_status is not None:
+                cur.execute("SELECT status,agent_reply FROM support_tickets WHERE ticket_id=%s FOR UPDATE", (ticket_id,))
+                row = cur.fetchone()
+                if not row or (row["status"], row["agent_reply"]) != (expected_status, expected_reply):
+                    return None
             cur.execute(
                 f"UPDATE support_tickets SET {', '.join(sets)} WHERE ticket_id = %s",
                 params,

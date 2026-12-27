@@ -1,14 +1,15 @@
-import { demoFetch } from '../access'
-import { useEffect, useMemo, useState } from 'react'
+import Glass from '../components/Glass'
+import LiquidSelector from '../components/LiquidSelector'
+import { displayText } from '../displayText'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { API_BASE } from '../config'
-import { loadDemoPlayers } from '../demoPlayers'
+import { loadDemoPlayers, loginDemoPlayer } from '../demoPlayers'
 import { warmConversation } from '../conversationLoader'
 import { useAuth } from '../auth'
 import { DEMO_SCENARIOS } from '../demoScenarios'
-import Glass from '../components/Glass'
 import {
   STATUS_FILTERS,
+  formatRecharge,
   scenarioOf,
   statusTag,
 } from '../PlayerProfile'
@@ -20,6 +21,8 @@ function AccountsPage() {
   const location = useLocation()
   const [players, setPlayers] = useState([])
   const [loading, setLoading] = useState(true)
+  const loginRequest = useRef(null)
+  useEffect(() => () => loginRequest.current?.abort(), [])
   const [loggingUid, setLoggingUid] = useState('')
   const [loginElapsed, setLoginElapsed] = useState(0)
   const [notice, setNotice] = useState('')
@@ -67,26 +70,11 @@ function AccountsPage() {
     setLoggingUid(uid)
     warmConversation().catch(() => {})
     const controller = new AbortController()
+    loginRequest.current = controller
     const timeout = setTimeout(() => controller.abort(), 8000)
     try {
-      const res = await demoFetch(`${API_BASE}/demo/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid }),
-        signal: controller.signal,
-      })
-      if (!res.ok) {
-        let detail = '登录失败，请稍后重试'
-        try {
-          const err = await res.json()
-          detail = err.detail || detail
-        } catch {
-          if (res.status === 500) detail = '服务端未配置 GAME_JWT_SECRET'
-        }
-        setNotice(detail)
-        return
-      }
-      const data = await res.json()
+      const data = await loginDemoPlayer(uid, controller.signal)
+      if (controller.signal.aborted) return
       login(data.token, data.player)
       const to = location.state?.from?.pathname || '/chat'
       navigate(to, { replace: true })
@@ -94,6 +82,7 @@ function AccountsPage() {
       setNotice(error.name === 'AbortError' ? '连接超时，请重新选择账号重试。' : '暂时无法连接演示，请稍后重试。')
     } finally {
       clearTimeout(timeout)
+      loginRequest.current = null
       setLoggingUid('')
     }
   }
@@ -109,11 +98,9 @@ function AccountsPage() {
         <header className="page-head">
           <div>
             <h1>选择一个测试账号</h1>
-            <p>五个账号各对应一种常见的客服场景。进入后可以直接点示例问题，也可以自己提问。</p>
           </div>
-          <div className="segmented account-filters" role="group" aria-label="按账号状态筛选">
-            {STATUS_FILTERS.map(option => <button type="button" key={option.value} aria-pressed={statusFilter === option.value} onClick={() => setStatusFilter(option.value)}>{option.label}</button>)}
-          </div>
+          <LiquidSelector className="account-filters" label="按账号状态筛选"
+            items={STATUS_FILTERS} value={statusFilter} onChange={setStatusFilter} />
         </header>
         {notice && <p role="status" className="account-notice">{notice}</p>}
 
@@ -128,8 +115,8 @@ function AccountsPage() {
           <div className="tickets-empty">
             <h2>{players.length ? '没有这个状态的账号' : '暂时没有拿到测试账号'}</h2>
             <p>{players.length ? '换一个筛选条件看看。' : '刷新页面再试一次。'}</p>
-            {players.length ? <button type="button" className="btn" onClick={() => setStatusFilter('all')}>显示全部账号</button>
-              : <button type="button" className="btn" onClick={() => window.location.reload()}>刷新页面</button>}
+            {players.length ? <Glass className="btn" onClick={() => setStatusFilter('all')}>显示全部账号</Glass>
+              : <Glass className="btn" onClick={() => window.location.reload()}>刷新页面</Glass>}
           </div>
         ) : (
           <ul className="persona-grid">
@@ -142,15 +129,15 @@ function AccountsPage() {
                   <h2>{scenario?.title || p.nickname}</h2>
                   <p className="persona-desc">{scenario?.description || scenarioOf(p)}</p>
                   {scenario?.questions?.[0] && <p className="persona-try">可以问：{scenario.questions[0]}</p>}
-                  {(p.ban_reason || p.abnormal_detail) && <p className="persona-flag">{p.ban_reason ? `封禁原因：${p.ban_reason}` : `充值异常：${p.abnormal_detail}`}</p>}
+                  {(p.ban_reason || p.abnormal_detail) && <p className="persona-flag">{p.ban_reason ? `封禁原因：${displayText(p.ban_reason)}` : `充值异常：${displayText(p.abnormal_detail)}`}</p>}
                   <dl className="persona-stats">
                     <div><dt>等级</dt><dd className="num">Lv.{p.level ?? '—'}</dd></div>
                     <div><dt>VIP</dt><dd className="num">{p.vip_level ?? 0}</dd></div>
-                    <div><dt>累计充值</dt><dd className="num">¥{Number(p.recharge_total || 0).toFixed(0)}</dd></div>
+                    <div><dt>累计充值</dt><dd className="num">{formatRecharge(p.recharge_total)}</dd></div>
                   </dl>
                   <p className="persona-who"><span>{p.nickname}</span><span className="num">UID {p.uid}</span><span>{p.server_id || '—'} 区服</span></p>
-                  <Glass tone={selected ? 'accent' : 'clear'} className="persona-enter account-enter" disabled={Boolean(loggingUid)}
-                    aria-label={`${enterLabel(p, selected)}：${p.nickname}`} onClick={() => handleLogin(p.uid)} glass={{ scale: 34, elasticity: 0.12 }}>
+                  <Glass tone={selected ? 'accent' : 'clear'} className={`btn persona-enter account-enter ${selected ? 'btn-primary' : ''}`} disabled={Boolean(loggingUid)}
+                    aria-label={`${enterLabel(p, selected)}：${p.nickname}`} onClick={() => handleLogin(p.uid)}>
                     {enterLabel(p, selected)}
                   </Glass>
                 </li>
@@ -158,7 +145,7 @@ function AccountsPage() {
             })}
           </ul>
         )}
-        <p className="accounts-foot">账号和资料都是模拟数据。你在演示中创建的工单只有你自己能看到。</p>
+        <p className="accounts-foot">账号和资料均为模拟数据</p>
       </section>
     </div>
   )

@@ -1,0 +1,115 @@
+/* The lens moves independently of the hit targets. Keep a light rim on a pale track. */
+.lsel {
+  position: relative;
+  display: flex;
+  isolation: isolate;
+  user-select: none;
+  -webkit-user-select: none;
+  gap: 2px;
+}
+.lsel--track {
+  align-items: center;
+  border-radius: var(--radius-pill);
+  padding: 4px;
+  background: linear-gradient(165deg, #e3e9f1, #dce3ec);
+  box-shadow: inset 0 1px 3px #102a5414, inset 0 0 0 1px #102a5407, 0 1px 0 #ffffffb0;
+}
+.lsel--rail { flex-direction: column; }
+.lsel--rail h2 { z-index: 1; }
+.lsel .lsel-item {
+  z-index: 1;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 16px;
+  border: 0;
+  background: none;
+  border-radius: var(--radius-pill);
+  color: #4b5a70;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 170ms var(--ease-out), transform 320ms cubic-bezier(.18,.8,.22,1.24);
+}
+.lsel-icon { display: inline-flex; font-size: 15px; }
+.lsel--rail .lsel-item {
+  min-height: 40px;
+  padding: 0 13px;
+  gap: 12px;
+  justify-content: flex-start;
+  border-radius: 12px;
+  color: var(--text);
+}
+.lsel--rail .lsel-icon { font-size: 17px; }
+.lsel .lsel-item:is([aria-current=page], [aria-pressed=true]) {
+  cursor: grab;
+  touch-action: none;
+  color: var(--accent-hover);
+  font-weight: 600;
+}
+.lsel .lsel-item:focus-visible { outline-offset: 1px; }
+.lsel[data-held] .lsel-item { cursor: grabbing; color: var(--ink); }
+.lsel .lsel-item:active { transform: none; }
+.lsel .lsel-item:not([aria-current], [aria-pressed=true]):active { transform: scale(.95); transition-duration: 90ms; }
+@media (hover: hover) and (pointer: fine) {
+  .lsel:not([data-held]) .lsel-item:not([aria-current], [aria-pressed=true]):hover { color: var(--ink); }
+  .lsel--rail:not([data-held]) .lsel-item:not([aria-current]):hover { background: #ffffff63; }
+}
+.lsel-lens {
+  --press: 0;
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(135deg, #ffffffad, #f6faff12 56%, #d5e3ff50), rgb(255 255 255 / calc(.96 - var(--press) * .64));
+  -webkit-backdrop-filter: saturate(165%) blur(7px);
+  backdrop-filter: saturate(165%) blur(7px);
+  box-shadow:
+    inset 0 1px 2px #fff, inset 0 -1.5px 2px #2849761a,
+    0 1px 2px #12305c16,
+    0 calc(5px + var(--press) * 9px) calc(12px + var(--press) * 14px) -5px rgb(18 48 92 / calc(.22 + var(--press) * .14));
+}
+.lsel--rail .lsel-lens {
+  border-radius: 12px;
+  background: linear-gradient(120deg, #ffffffdb, #ffffff6b), #aec5ef3a;
+}
+.lsel--rail[data-held] .lsel-lens { background: #ffffff70; }
+.lsel-lens-rim {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(142deg, white 8%, #ffffff33 40%, #ffffff62 70%, white);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+@media (pointer: coarse) {
+  .lsel .lsel-item { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lsel .lsel-item:active { transform: none !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lsel .lsel-lens { background: white !important; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .lsel .lsel-lens {
+    background: white !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    outline: 1px solid var(--line-strong);
+  }
+  .lsel-lens-rim { display: none; }
+}
+@media (forced-colors: active) {
+  .lsel .lsel-item:is([aria-current], [aria-pressed=true]) { border: 2px solid Highlight; }
+}

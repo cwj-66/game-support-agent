@@ -45,6 +45,10 @@ class Settings(BaseSettings):
         default="qwen3.8-max-0902",
         description="generate 润色节点使用的轻量模型",
     )
+    EXTRACT_MODEL_NAME: Optional[str] = Field(
+        default=None,
+        description="从知识片段里摘原文依据的模型；留空时与 GENERATE_MODEL_NAME 相同",
+    )
     LLM_BASE_URL: Optional[str] = Field(
         default="https://dashscope.aliyuncs.com/compatible-mode/v1",
         description="LLM API 基础 URL",
@@ -89,7 +93,7 @@ class Settings(BaseSettings):
 
     REDIS_URL: str = Field(
         default="redis://localhost:6379/0",
-        description="Redis 连接地址（pending_store；不可用时降级为内存）",
+        description="Redis 连接地址（待接待队列与会话锁共用协调后端）",
     )
     REDIS_PASSWORD: Optional[str] = Field(
         default=None,
@@ -136,9 +140,10 @@ class Settings(BaseSettings):
     )
 
     # --- 云端调用超时、重试与熔断 ---
-    LLM_CONNECT_TIMEOUT_SECONDS: float = Field(default=5, gt=0, description="Qwen 连接超时")
+    LLM_CONNECT_TIMEOUT_SECONDS: float = Field(default=10, gt=0, description="Qwen 连接超时；5 秒在较慢的网络下会让新建连接偶尔连续失败")
     LLM_READ_TIMEOUT_SECONDS: float = Field(default=30, gt=0, description="Qwen 单次读取超时")
     LLM_MAX_CONNECTIONS: int = Field(default=10, ge=1, description="Qwen HTTP 连接池上限")
+    LLM_KEEPALIVE_SECONDS: float = Field(default=120, gt=0, description="模型连接闲置保留时间；默认 5 秒会让几乎每轮问答都重新建连")
     UPSTREAM_MAX_RETRIES: int = Field(default=1, ge=0, le=2, description="临时错误的最大重试次数")
     UPSTREAM_RETRY_MAX_WAIT_SECONDS: float = Field(default=2, ge=0, description="单次重试最长退避（含 Retry-After）")
     MCP_TOOL_TIMEOUT_SECONDS: float = Field(default=15, gt=0, description="账号/工单 MCP 工具超时")

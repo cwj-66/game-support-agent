@@ -23,6 +23,8 @@ class TicketCreate(BaseModel):
 
 class TicketUpdate(BaseModel):
     """更新工单请求（客服手动处理工单时使用）"""
+    expected_status: Optional[TicketStatus] = None
+    expected_reply: Optional[str] = None
     status: Optional[TicketStatus] = Field(default=None, description="工单状态")
     agent_reply: Optional[str] = Field(default=None, max_length=2000, description="客服处理结果/回复")
     category: Optional[TicketCategory] = Field(default=None, description="分类")

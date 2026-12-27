@@ -77,7 +77,7 @@ async def enter_human_mode(session_id: str) -> dict[str, Any]:
     await append_session_messages(
         session_id,
         [AIMessage(
-            content="已为您转接人工客服，请稍候，客服将尽快回复您。",
+            content="【系统提示】正在转接人工客服",
             additional_kwargs={"timestamp": now_iso},
         )],
         extra_state={"human_mode": True, "human_offer": None},

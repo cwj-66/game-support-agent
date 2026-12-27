@@ -1,25 +1,27 @@
+import { useSyncExternalStore } from 'react'
 import ConfigProvider from 'antd/es/config-provider'
 import zhCN from 'antd/locale/zh_CN'
 
-// Antd reads literal values, so these mirror styles/tokens.css (pale-blue ground, navy ink, one blue accent).
-const FONT = "'Space Grotesk', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif"
+// Antd reads literal values, so these mirror styles/tokens.css.
+const FONT = "Inter, PingFang SC, Microsoft YaHei, sans-serif"
 
 const theme = {
   token: {
-    colorPrimary: '#1d62bd',
-    colorInfo: '#1d62bd',
+    colorPrimary: '#3b5bdb',
+    colorInfo: '#3b5bdb',
     colorSuccess: '#23694a',
     colorWarning: '#8a5a0b',
     colorError: '#b0302a',
-    colorText: '#283850',
-    colorTextSecondary: '#4f5f76',
-    colorTextTertiary: '#66758b',
+    colorText: '#374151',
+    colorTextSecondary: '#596577',
+    colorTextTertiary: '#596577',
+    colorTextPlaceholder: '#596577',
     colorBorder: '#c9d3e1',
     colorBorderSecondary: '#dde4ee',
-    colorBgLayout: '#e9f1fa',
-    colorBgContainer: '#f9fbfe',
-    colorBgElevated: '#f7fafd',
-    colorFillAlter: '#eef3f9',
+    colorBgLayout: '#eef1f5',
+    colorBgContainer: '#ffffff',
+    colorBgElevated: '#ffffff',
+    colorFillAlter: '#f7f8fa',
     borderRadius: 8,
     borderRadiusLG: 12,
     controlHeight: 36,
@@ -29,15 +31,24 @@ const theme = {
     boxShadowSecondary: '0 10px 30px rgb(18 48 92 / 14%), 0 2px 6px rgb(18 48 92 / 8%)',
   },
   components: {
-    Table: { headerBg: '#eef3f9', headerColor: '#4f5f76', headerSplitColor: 'transparent', rowHoverBg: '#f1f6fc', borderColor: '#dde4ee', cellPaddingBlock: 12 },
-    Drawer: { colorBgElevated: '#f7fafd' },
+    Table: { headerBg: '#f7f8fa', headerColor: '#596577', headerSplitColor: 'transparent', rowHoverBg: '#f7f8fa', borderColor: '#dde4ee', cellPaddingBlock: 12 },
+    Drawer: { colorBgElevated: '#ffffff' },
     Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none', fontWeight: 500 },
     Input: { activeShadow: '0 0 0 3px rgb(29 98 189 / 18%)' },
-    Select: { optionSelectedBg: '#e3edf9' },
-    Pagination: { itemActiveBg: '#e3edf9' },
+    Select: { optionSelectedBg: '#edf1fd' },
+    Pagination: { itemActiveBg: '#edf1fd' },
   },
 }
 
+// CSS alone cancels animationend, leaving dropdowns stuck on their hidden first frame.
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const staticTheme = { ...theme, token: { ...theme.token, motion: false } }
+function subscribeMotion(onChange) {
+  reduceMotion.addEventListener('change', onChange)
+  return () => reduceMotion.removeEventListener('change', onChange)
+}
+
 export default function UIProvider({ children }) {
-  return <ConfigProvider locale={zhCN} theme={theme}>{children}</ConfigProvider>
+  const reduced = useSyncExternalStore(subscribeMotion, () => reduceMotion.matches)
+  return <ConfigProvider locale={zhCN} theme={reduced ? staticTheme : theme}>{children}</ConfigProvider>
 }

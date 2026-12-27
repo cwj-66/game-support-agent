@@ -19,3 +19,23 @@ export function loadDemoPlayers() {
   })
   return request
 }
+
+export async function loginDemoPlayer(uid, signal) {
+  const res = await demoFetch(`${API_BASE}/demo/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uid }),
+    signal,
+  })
+  if (!res.ok) {
+    let detail = '登录失败，请稍后重试'
+    try {
+      const err = await res.json()
+      detail = err.detail || detail
+    } catch {
+      if (res.status === 500) detail = '服务端未配置 GAME_JWT_SECRET'
+    }
+    throw new Error(detail)
+  }
+  return res.json()
+}

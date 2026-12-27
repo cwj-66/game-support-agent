@@ -50,7 +50,7 @@ helper = '''
 assert '    def do_HEAD(self):' in source
 source = source.replace('    def do_HEAD(self):', helper + '    def do_HEAD(self):')
 source = source.replace("        file = PAGES.get(path)",
-                        "        if path == '/demo/game-support/':\n            return self.send(303, extra={'Location': '/accounts'})\n        file = PAGES.get(path)")
+                        "        if path == '/demo/game-support/':\n            return self.send(303, extra={'Location': '/chat'})\n        file = PAGES.get(path)")
 assert "self.json(200, {'ok': True}, {'Set-Cookie': cookie})" in source
 source = source.replace("self.json(200, {'ok': True}, {'Set-Cookie': cookie})",
                         "self.json(200, {'ok': True}, {'Set-Cookie': [cookie, self.demo_cookie()]})")

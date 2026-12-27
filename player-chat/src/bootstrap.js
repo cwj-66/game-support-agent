@@ -12,8 +12,6 @@
       .catch(function (error) { if (!attempt && !error.noRetry) return read(path, 1); throw error; });
   }
   boot.startedAt = Date.now();
-  boot.status = boot.status || read('/api/v1/access/status', 0);
-  boot.status.catch(function () {});
   if (/^\/(chat|accounts)\/?$/.test(location.pathname)) {
     boot.players = boot.players || read('/api/v1/demo/players', 0).then(function (response) {
       if (!response.ok) throw new Error('获取测试账号失败，请稍后重试');

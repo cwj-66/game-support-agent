@@ -63,6 +63,18 @@ def backend(request):
     return impl
 
 
+async def test_pending_scan_uses_shared_backend(backend):
+    from app.services.pending_store import add_pending, get_all_pending, remove_pending
+
+    await backend.set_json("other:1", {"ignored": True}, 60000)
+    for i in range(105):
+        await add_pending(str(i), {"id": i})
+    await remove_pending("5")
+    rows = await get_all_pending()
+    assert len(rows) == 104
+    assert "5" not in rows and rows["104"] == {"id": 104}
+
+
 # --- 全站容量 ---
 
 async def test_capacity_admits_three_then_queues_then_rejects(backend, cfg):

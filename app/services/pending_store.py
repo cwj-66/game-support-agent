@@ -1,99 +1,34 @@
-"""待审核队列：Redis 持久化，不可用时降级内存。"""
-
-import json
-import logging
-from typing import Optional
-
-
-logger = logging.getLogger(__name__)
-
-_memory: dict[str, dict] = {}
-
-_redis_client = None
-_redis_available = False
-_connection_checked = False
-
-
-async def _get_redis():
-    """获取 Redis 连接（懒初始化，只在首次调用时检查连通性）"""
-    global _redis_client, _redis_available, _connection_checked
-
-    if _connection_checked:
-        return _redis_client if _redis_available else None
-
-    _connection_checked = True
-    try:
-        from app.core.config import get_settings
-        cfg = get_settings()
-        import redis.asyncio as aioredis
-
-        _redis_client = aioredis.from_url(
-            cfg.REDIS_URL,
-            password=cfg.REDIS_PASSWORD or None,
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-        )
-        await _redis_client.ping()
-        _redis_available = True
-        logger.info("Redis connected — pending_store using Redis (%s)", cfg.REDIS_URL)
-    except Exception as exc:
-        _redis_client = None
-        _redis_available = False
-        logger.warning(
-            "Redis unavailable (%s), pending_store falling back to in-memory dict",
-            exc,
-        )
-    return _redis_client if _redis_available else None
-
+"""待接待队列和会话锁共用协调后端，保留现有 Redis 键和过期时间。"""
+from app.core.exceptions import CapacityUnavailableException
+from app.services.coordination import CoordinationUnavailable, get_coordination
 
 _PREFIX = "pending:"
-_TTL_SECONDS = 86400
 
 
 async def add_pending(session_id: str, payload: dict) -> None:
-    """记录一个等待人工审核的会话"""
-    r = await _get_redis()
-    if r:
-        await r.set(f"{_PREFIX}{session_id}", json.dumps(payload, ensure_ascii=False, default=str), ex=_TTL_SECONDS)
-    else:
-        _memory[session_id] = payload
+    try:
+        await get_coordination().set_json(_PREFIX + session_id, payload, 86_400_000)
+    except CoordinationUnavailable as exc:
+        raise CapacityUnavailableException() from exc
 
 
-async def remove_pending(session_id: str) -> Optional[dict]:
-    """审核完成，移除并返回中断载荷"""
-    r = await _get_redis()
-    if r:
-        data = await r.get(f"{_PREFIX}{session_id}")
-        if data:
-            await r.delete(f"{_PREFIX}{session_id}")
-            return json.loads(data)
-        return None
-    else:
-        return _memory.pop(session_id, None)
+async def remove_pending(session_id: str) -> None:
+    try:
+        await get_coordination().delete(_PREFIX + session_id)
+    except CoordinationUnavailable as exc:
+        raise CapacityUnavailableException() from exc
 
 
-async def get_pending(session_id: str) -> Optional[dict]:
-    """查询某个会话是否在等待审核"""
-    r = await _get_redis()
-    if r:
-        data = await r.get(f"{_PREFIX}{session_id}")
-        return json.loads(data) if data else None
-    else:
-        return _memory.get(session_id)
+async def get_pending(session_id: str) -> dict | None:
+    try:
+        return await get_coordination().get_json(_PREFIX + session_id)
+    except CoordinationUnavailable as exc:
+        raise CapacityUnavailableException() from exc
 
 
 async def get_all_pending() -> dict[str, dict]:
-    """获取所有等待审核的会话"""
-    r = await _get_redis()
-    if r:
-        keys = await r.keys(f"{_PREFIX}*")
-        result = {}
-        for key in keys:
-            data = await r.get(key)
-            if data:
-                session_id = key[len(_PREFIX):]
-                result[session_id] = json.loads(data)
-        return result
-    else:
-        return dict(_memory)
+    try:
+        rows = await get_coordination().scan_json(_PREFIX)
+    except CoordinationUnavailable as exc:
+        raise CapacityUnavailableException() from exc
+    return {key[len(_PREFIX):]: value for key, value in rows.items()}

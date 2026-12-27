@@ -28,6 +28,14 @@ async def test_nonadjacent_quotes_are_individually_verified():
     assert result['has_answer']
 
 @pytest.mark.asyncio
+async def test_one_garbled_quote_does_not_discard_the_valid_one():
+    model=AsyncMock()
+    model.ainvoke.return_value=AIMessage(content='<SUPPORTED>yes</SUPPORTED><QUOTE>Complete the quest.</QUOTE><QUOTE>Garbled column text.</QUOTE>')
+    with patch('agent.tools.knowledge_answer.get_chat_model',return_value=model):
+        result=await answer_from_sources('怎么获得？',[{'text':'Complete the quest. Then open the chest.','score':0.23}])
+    assert result['has_answer'] and result['source_quote']=='Complete the quest.'
+
+@pytest.mark.asyncio
 async def test_failed_knowledge_does_not_override_account_facts():
     from agent.nodes.reasoning import reasoning_node
     from agent.nodes.generate import generate_response_node

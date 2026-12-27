@@ -1,0 +1,152 @@
+/* Controls only. The optical layers have independent transforms so the hit box
+   and the text baseline stay in place throughout the press. */
+.lg-control {
+  --lens-color: rgb(255 255 255 / 66%);
+  --lens-shadow: 0 1px 3px #152b5014, 0 5px 12px -6px #132e5c24;
+  --lens-edge: inset 0 1px 2px white, inset 0 -1.5px 3px #3152821c, inset 0 0 0 1px #2c486518;
+  --lift: 1;
+  --lens-ease: cubic-bezier(.18,.8,.22,1.24);
+  position: relative;
+  isolation: isolate;
+  -webkit-tap-highlight-color: transparent;
+}
+.lg-control.btn, .lg-control.btn:hover, .lg-control.panel-button {
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--radius-pill);
+}
+.lg-control .lg__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  position: relative;
+  transition: transform 340ms var(--lens-ease);
+}
+.lg-control > :is(.lg__warp, .lg__rim) {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  transform: translate(var(--lg-x, 0), var(--lg-y, 0)) scale(var(--lift));
+  transition: transform 340ms var(--lens-ease), background-color 160ms, box-shadow 200ms, opacity 160ms;
+}
+.lg-control > .lg__warp {
+  z-index: -1;
+  background: linear-gradient(145deg, #ffffff36, transparent 40%, #44599708), var(--lens-color);
+  -webkit-backdrop-filter: blur(6px) saturate(170%);
+  backdrop-filter: blur(6px) saturate(170%);
+  box-shadow: var(--lens-edge), var(--lens-shadow);
+}
+.lg-control > .lg__rim {
+  padding: 1.4px;
+  background: linear-gradient(var(--lg-angle, 135deg), #fffffffb, #ffffff26 var(--lg-mid, 38%), #8299c529 64%, #ffffffda 98%);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.lg-control.lg--accent {
+  --lens-color: #3857d8;
+  --lens-edge: inset 0 1px 3px #ffffff91, inset 0 -2px 3px #14278347;
+  --lens-shadow: 0 1px 3px #16295d1f, 0 6px 14px -6px #3155c657;
+  color: var(--on-accent);
+}
+.lg-control.lg--accent .lg__rim { opacity: .58; }
+.lg-control.btn-quiet, .lg-control.lg--quiet {
+  --lens-color: #ecf1fa99;
+  --lens-shadow: 0 2px 5px #16376415;
+}
+.lg-control:is(.btn-quiet,.lg--quiet) > :is(.lg__warp, .lg__rim) { opacity: 0; }
+.lg-control.panel-button {
+  --lens-color: #eff3fa;
+  --lens-shadow: 0 1px 3px #16376416;
+  color: #425370;
+}
+.lg-control.panel-button[aria-expanded=false] { --lens-color: #dbe5ff; color: var(--accent-hover); }
+.panel-button svg { transition: transform 320ms var(--lens-ease); }
+.panel-button[aria-expanded=false] svg { transform: scale(.9); }
+.panel-button .panel-fill {
+  transform-box: fill-box;
+  transition: transform 300ms var(--lens-ease), opacity 160ms;
+}
+.panel-button[aria-expanded=false] .panel-fill { transform: scaleX(0); opacity: 0; }
+.lg-control.btn:disabled { opacity: 1; }
+.lg-control:disabled > .lg__label { opacity: .6; }
+.lg-control:disabled > .lg__warp { background: var(--well-strong); box-shadow: none; }
+.lg-control.btn-primary:disabled { color: var(--text); }
+.lg-control.composer-send:disabled > .lg__label { opacity: 1; }
+.lg-control.composer-send.is-skip { --lens-color: #e1eaff; color: var(--accent-hover); }
+.lg-control.composer-send.is-stop { --lens-color: var(--ink); color: white; }
+.lg-control.jump-latest { position: absolute; --lens-shadow: var(--shadow-pop); }
+@media (hover: hover) and (pointer: fine) {
+  .lg-control:not(:disabled):hover {
+    --lift: 1.025;
+    --lens-shadow: 0 2px 4px #152b5015, 0 8px 20px -8px #17386655;
+  }
+  .lg-control.lg--accent:not(:disabled):hover { --lens-color: var(--accent-hover); color: white; }
+  .lg-control:is(.btn-quiet,.lg--quiet):not(:disabled):hover > :is(.lg__warp,.lg__rim) { opacity: 1; }
+  .lg-control.panel-button:hover { color: var(--accent-hover); --lens-color: #e0eaff; }
+}
+.lg-control:not(:disabled):active {
+  --lift: 1.08;
+  --lens-shadow: 0 3px 6px #14295012, 0 9px 21px -6px #12305c48;
+  transform: none;
+}
+.lg-control:not(:disabled):active > :is(.lg__warp,.lg__rim) { transition-duration: 95ms; opacity: 1; }
+.lg-control:not(:disabled):active > .lg__label { transform: scale(1.04); transition-duration: 95ms; }
+.lg-control:is(.panel-button,.composer-send):not(:disabled):active { --lift: 1.13; }
+
+/* Secondary controls and Ant's own action buttons keep their native focus and events. */
+:is(.ask-copy,.copy-reply,.ticket-copy,.more,.suggest-chip,.request-number button,.ant-drawer .ant-drawer-close,
+    .ant-pagination button,.admin-ticket-filters .ant-input-search-btn,.ant-input-clear-icon) {
+  transition: transform 320ms cubic-bezier(.18,.8,.22,1.24), box-shadow 180ms, opacity 140ms, background-color 160ms;
+}
+:is(.ask-copy,.copy-reply,.ticket-copy,.more,.suggest-chip,.request-number button,.ant-drawer .ant-drawer-close,
+    .ant-pagination button,.admin-ticket-filters .ant-input-search-btn,.ant-input-clear-icon):not(:disabled):active {
+  background: #edf3ffcf;
+  transform: scale(1.08);
+  box-shadow: inset 0 1px 2px white, inset 0 -2px 4px #3654821a, 0 3px 10px #16295125;
+  transition-duration: 90ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.ask-copy,.copy-reply,.ticket-copy,.more,.suggest-chip,.request-number button,
+      .ant-drawer .ant-drawer-close,.ant-pagination button,.ant-input-clear-icon):not(:disabled):hover {
+    color: var(--accent-hover);
+    background: linear-gradient(145deg, #ffffffce, #e6eefbc9);
+    box-shadow: inset 0 1px 2px white, inset 0 -1.5px 2px #3152821c, 0 2px 6px #1a325021;
+    border-radius: var(--radius-pill);
+  }
+  :is(.welcome-card,.ask,.ticket-card):enabled:hover { box-shadow: inset 0 1px 2px #ffffffcc, inset 0 -1px 3px #36548212; }
+}
+:is(.welcome-card,.ask,.ticket-card):enabled:active {
+  transform: scale(1.015);
+  box-shadow: inset 0 1px 3px white, inset 0 -2px 4px #3654821a, 0 3px 8px #1629511c;
+}
+:is(.ask,.welcome-card,.ticket-card,.evidence summary) .anticon {
+  transition: transform 320ms cubic-bezier(.18,.8,.22,1.24), color 160ms;
+}
+:is(.ask,.welcome-card,.ticket-card,.evidence summary):active .anticon { scale: 1.1; }
+@media (pointer: coarse) {
+  .lg-control.btn:not(.composer-send), .topbar-bar .topnav .lsel-item { min-height: 44px; }
+  .topbar .logout-button { min-width: 44px; min-height: 44px; }
+  .topbar .account-pill { padding-block: 0; }
+  .topbar-bar { row-gap: 5px; }
+  .ant-drawer button.ant-drawer-close { min-width: 44px; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.ask,.welcome-card,.ticket-card,.evidence summary):active .anticon { scale: none; }
+  .lg-control > :is(.lg__label, .lg__rim, .lg__warp), button:active, .panel-button svg { transform: none !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lg-control > .lg__warp { background: var(--sheet); }
+  .lg-control:is(.lg--accent,.is-stop):not(:disabled) > .lg__warp { background: var(--lens-color); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .lg-control > .lg__warp {
+    background: white;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none;
+    border: 1px solid var(--line-strong);
+  }
+  .lg-control:is(.lg--accent,.is-stop):not(:disabled) > .lg__warp { background: var(--lens-color); }
+  .lg-control > .lg__rim { display: none; }
+}

@@ -1,5 +1,6 @@
 """LangGraph checkpoint 辅助：对话外追加消息。"""
 
+from datetime import datetime, timezone
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -48,7 +49,7 @@ async def append_agent_reply(session_id: str, content: str, **extra_state: Any) 
     """追加一条 AI 回复到会话 checkpoint"""
     await append_session_messages(
         session_id,
-        [AIMessage(content=content)],
+        [AIMessage(content=content, additional_kwargs={"timestamp": datetime.now(timezone.utc).isoformat()})],
         extra_state or None,
     )
 

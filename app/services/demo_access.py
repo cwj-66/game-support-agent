@@ -74,8 +74,9 @@ class DemoAccessMiddleware:
 
 
 async def _get_rate_redis():
-    from app.services.pending_store import _get_redis
-    return await _get_redis()
+    from app.services.coordination import RedisCoordination, get_coordination
+    backend = get_coordination()
+    return backend._client if isinstance(backend, RedisCoordination) else None
 
 
 async def _reserve_attempt(ip):

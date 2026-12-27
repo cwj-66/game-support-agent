@@ -155,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
         if not path.endswith('/') and path + '/' in PAGES:
             return self.send(308, extra={'Location': path + '/'})
         if path == '/demo/game-support/':
-            return self.send(303, extra={'Location': '/accounts'})
+            return self.send(303, extra={'Location': '/chat'})
         file = PAGES.get(path)
         if file:
             return self.send(200, (ROOT / file).read_bytes())

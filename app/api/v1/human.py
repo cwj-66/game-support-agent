@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -27,7 +27,10 @@ from app.services.human_chat import (
     close_human_session,
     get_thread_messages,
 )
+from app.services.assist import handoff_summary, reply_draft
+from app.services.rate_limit import enforce_chat_rate
 from app.services.session_lock import session_guard, try_session_lock
+from app.services.visitor_quota import reserve_chat_quota
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/human", tags=["人工接待"])
@@ -95,11 +98,16 @@ async def _auto_close_idle_sessions(session_ids: list[str]) -> None:
         if guard is None:
             continue
         try:
-            if not await get_pending(sid):
+            pending = await get_pending(sid)
+            if not pending or not pending.get("last_user_at"):
+                continue
+            from app.core.config import get_settings
+            last_user = datetime.fromisoformat(pending["last_user_at"])
+            if (datetime.now(timezone.utc) - last_user).total_seconds() <= get_settings().HUMAN_USER_IDLE_SECONDS:
                 continue
             await append_agent_message(
                 sid,
-                "您好，由于长时间未收到您的回复，本次客服接待已自动结束。如需帮助请重新发起会话。",
+                "【系统提示】长时间没有回复，本次接待已结束",
             )
             await close_human_session(sid)
         except Exception:
@@ -139,7 +147,7 @@ async def send_agent_message(
         if action == "close":
             if reply_text:
                 await append_agent_message(session_id, reply_text)
-            await append_agent_message(session_id, "本次接待已结束，感谢您的耐心等候。")
+            await append_agent_message(session_id, "【系统提示】本次接待已结束")
             await close_human_session(session_id)
         else:
             await append_agent_message(session_id, reply_text)
@@ -173,12 +181,42 @@ async def join_session(
 
         await append_agent_message(
             session_id,
-            "【系统提示】客服已接入，请问有什么可以帮您？",
+            "【系统提示】人工客服已接入",
         )
         payload["joined"] = True
         await add_pending(session_id, payload)
 
     return {"success": True}
+
+
+async def _assist_messages(session_id: str, http_request: Request) -> list:
+    if not await get_pending(session_id):
+        raise HumanReviewNotPendingException(session_id)
+    await enforce_chat_rate(http_request, scope="assist")
+    return await get_thread_messages(session_id)
+
+
+@router.post("/assist/{session_id}")
+async def get_handoff_summary(session_id: str, http_request: Request,
+                              _token: str = Depends(require_reviewer_token)) -> dict:
+    """接手摘要：玩家的问题、已核实、待核实"""
+    return await handoff_summary(await _assist_messages(session_id, http_request))
+
+
+@router.post("/draft/{session_id}")
+async def get_reply_draft(session_id: str, http_request: Request,
+                          _token: str = Depends(require_reviewer_token)) -> dict:
+    """回复草稿：只返回给客服编辑，不写入会话"""
+    messages = await _assist_messages(session_id, http_request)
+    await reserve_chat_quota(http_request, session_id, None)
+    try:
+        draft = await reply_draft(messages)
+    except Exception as exc:
+        logger.warning("reply draft failed: %s", type(exc).__name__)
+        draft = ""
+    if not draft:
+        raise HTTPException(status_code=503, detail="草稿没有生成出来，请直接回复")
+    return {"draft": draft}
 
 
 @router.get("/history/{session_id}")

@@ -197,6 +197,17 @@ class RedisCoordination:
         count, ttl = await self._run("hit", [key], [window_ms])
         return int(count), int(ttl)
 
+    async def scan_json(self, prefix: str) -> dict[str, dict]:
+        cursor = 0
+        result = {}
+        while True:
+            cursor, keys = await self._call("scan", cursor, match=prefix + "*", count=100)
+            if keys:
+                values = await self._call("mget", keys)
+                result.update({k: json.loads(v) for k, v in zip(keys, values) if v})
+            if not cursor:
+                return result
+
     async def get_json(self, key: str) -> Optional[dict]:
         raw = await self._call("get", key)
         return json.loads(raw) if raw else None
@@ -315,6 +326,10 @@ class MemoryCoordination:
         expires = self.kv[key][1]
         self.kv[key] = (value + 1, expires)
         return value + 1, int(expires - now)
+
+    async def scan_json(self, prefix: str) -> dict[str, dict]:
+        return {key: json.loads(raw) for key in list(self.kv)
+                if key.startswith(prefix) and (raw := self._get(key))}
 
     async def get_json(self, key: str) -> Optional[dict]:
         raw = self._get(key)
