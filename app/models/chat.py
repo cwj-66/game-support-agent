@@ -44,6 +44,8 @@ class ChatRequest(BaseModel):
         default=None,
         description="额外上下文，如用户等级、VIP状态等"
     )
+    human_mode: bool = Field(default=False, description="仅发送给当前接待的人工客服")
+    handoff_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     client_request_id: Optional[str] = Field(
         default=None,
         max_length=64,
@@ -76,15 +78,18 @@ class ChatResponse(BaseModel):
 
 class ChatHistoryItem(BaseModel):
     """单条对话历史记录"""
+    id: Optional[str] = None
     role: str = Field(..., description="角色: user/assistant")
     content: str = Field(..., description="消息内容")
     timestamp: str = Field(..., description="时间戳ISO格式")
     is_human: bool = Field(default=False, description="是否为人工客服消息")
+    is_system: bool = Field(default=False, description="由服务端生成的接待通知")
 
 
 class ChatHistoryResponse(BaseModel):
     """对话历史响应"""
     session_id: str = Field(..., description="会话ID")
+    human_active: bool = False
     messages: List[ChatHistoryItem] = Field(default_factory=list, description="消息列表")
     total: int = Field(..., description="总消息数")
 

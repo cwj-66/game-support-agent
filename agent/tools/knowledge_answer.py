@@ -111,7 +111,7 @@ async def answer_from_sources(
     result = await llm_invoke(llm, [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(content=user_content),
-    ])
+    ], attempt_timeout=settings.KNOWLEDGE_EXTRACT_TIMEOUT_SECONDS)
     raw_text = str((result.content or "") if result else "")
     source_quote = _verified_quotes(raw_text, sources)
     quote_supported = bool(source_quote)

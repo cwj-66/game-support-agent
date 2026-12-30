@@ -15,9 +15,9 @@ export const STATUS_FILTERS = [
 
 export function scenarioOf(player) {
   if (DEMO_SCENARIOS[player.uid]) return DEMO_SCENARIOS[player.uid].description
-  if (player.status === 'banned') return '可以测试解封申诉、账号状态查询'
-  if (player.status === 'recharge_abnormal') return '可以测试充值未到账、风控核实'
-  return '可以测试攻略咨询、账号查询、工单'
+  if (player.status === 'banned') return '解封申诉、账号状态查询'
+  if (player.status === 'recharge_abnormal') return '充值未到账、风控核实'
+  return '攻略咨询、账号查询、工单'
 }
 
 export function formatRecharge(value) {

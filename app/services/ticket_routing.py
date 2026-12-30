@@ -72,13 +72,15 @@ def classify_ticket(ticket):
     return result
 
 def route_created_ticket(ticket):
-    from app.repositories.database import save_ticket_routing
+    from app.repositories.database import get_ticket, save_ticket_routing
     if ticket.reused or ticket.routing:
         return ticket
     routing = classify_ticket(ticket)
     # A routing-write failure must not turn a successfully persisted ticket into a failed creation.
     try:
-        save_ticket_routing(ticket.ticket_id, routing)
+        if not save_ticket_routing(ticket.ticket_id, routing):
+            # A reviewer assigned the ticket while the classifier was running.
+            return get_ticket(ticket.ticket_id) or ticket
     except Exception as exc:
         logger.error('Ticket routing persistence failed (%s)', type(exc).__name__)
         return ticket

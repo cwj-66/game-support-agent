@@ -67,7 +67,7 @@ async def test_manual_ticket_update_is_recorded_as_human_review():
     from app.models.ticket import Ticket, TicketUpdate
     ticket = Ticket(ticket_id="test", player_uid="10001", title="test", description="test")
     with patch('app.api.v1.ticket.get_ticket', return_value=ticket), patch('app.api.v1.ticket.update_ticket', return_value=ticket) as update:
-        await update_ticket_detail("test", TicketUpdate(status="resolved", reviewer_id="admin_001"), "demo_reviewer")
+        await update_ticket_detail("test", TicketUpdate(status="resolved", agent_reply="已处理", reviewer_id="admin_001"), "demo_reviewer")
     assert update.call_args.kwargs['human_reviewed'] is True
 
 

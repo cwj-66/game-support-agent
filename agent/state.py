@@ -14,6 +14,7 @@ class AgentState(TypedDict):
     user_id: str
     session_id: str
     human_mode: bool
+    human_session: Optional[Dict[str, Any]]
     tool_calls: List[Dict[str, Any]]
     final_response: Optional[str]
     ticket_id: Optional[str]
@@ -59,6 +60,7 @@ def create_initial_state(
         "session_id": session_id,
         "ticket_id": ticket_id,
         "human_mode": False,
+        "human_session": None,
         "tool_calls": [],
         "final_response": None,
         "ticket_offer": None,

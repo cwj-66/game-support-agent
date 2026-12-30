@@ -409,7 +409,8 @@ async def test_end_conversation_cancels_running_stream(backend):
     gen = _turn("p1_end", ticket, agent, guard).events()
     consumer = asyncio.create_task(_collect(gen))
     await asyncio.sleep(0.05)
-    with patch("app.api.v1.chat._human_mode_active", new=AsyncMock(return_value=False)):
+    with patch("app.api.v1.chat._human_mode_active", new=AsyncMock(return_value=False)), \
+         patch("app.api.v1.chat.get_channel_values", new=AsyncMock(return_value={})):
         result = await end_conversation(EndConversationRequest(session_id="p1_end"), CurrentPlayer(user_id="p1"))
     assert result["status"] == "ended"
     events = _events(await consumer)

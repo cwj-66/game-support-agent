@@ -218,6 +218,7 @@ async def ticket_queues(_token: str = Depends(require_reviewer_token)):
 
 class AssignTicketRequest(BaseModel):
     category: str
+    expected_classified_at: Optional[str] = None
 
 
 @router.post('/ticket/admin/{ticket_id}/assign', response_model=Ticket, summary='人工确认或调整分派')
@@ -228,13 +229,20 @@ async def assign_ticket(ticket_id: str, body: AssignTicketRequest,
     ticket = await run_blocking(get_ticket, ticket_id)
     if ticket is None:
         raise HTTPException(status_code=404, detail='工单不存在')
+    if ticket.status == "resolved":
+        raise HTTPException(status_code=409, detail='工单已解决，无法继续分派')
+    if ('expected_classified_at' in body.model_fields_set
+            and body.expected_classified_at != (ticket.routing or {}).get('classified_at')):
+        raise HTTPException(status_code=409, detail='工单分派已变更，请重新打开后再操作')
     team = TEAM_BY_ID[body.category]
     routing = {'status': 'assigned', 'category': team['id'], 'assignee_id': team['agent_id'],
                'reason': '客服在工作台人工确认分派。', 'confidence': None, 'model': None,
                'method': 'manual', 'classified_at': datetime.now(timezone.utc).isoformat(),
                'previous': {k: v for k, v in (ticket.routing or {}).items() if k != 'previous'}}
-    await run_blocking(save_ticket_routing, ticket_id, routing)
-    return ticket.model_copy(update={'routing': routing})
+    saved = await run_blocking(save_ticket_routing, ticket.ticket_id, routing, expected_routing=ticket.routing)
+    if not saved:
+        raise HTTPException(status_code=409, detail='工单分派已变更，请重新打开后再操作')
+    return await get_admin_ticket_detail(ticket.ticket_id, _token)
 
 
 @router.get("/ticket/admin/{ticket_id}", response_model=Ticket, summary="工单详情（客服）")
@@ -273,19 +281,22 @@ async def update_ticket_detail(
     if ticket is None:
         raise HTTPException(status_code=404, detail=f"工单 {ticket_id} 不存在")
 
+    if body.expected_status is not None and (ticket.status, ticket.agent_reply) != (body.expected_status, body.expected_reply):
+        raise HTTPException(status_code=409, detail="工单已被修改，请重新打开后再保存")
+    reply = body.agent_reply.strip() if body.agent_reply is not None else ticket.agent_reply
+    if (body.status or ticket.status) == "resolved" and not (reply or "").strip():
+        raise HTTPException(status_code=422, detail="请先填写给玩家的处理结果")
     updated = await run_blocking(
         update_ticket,
         ticket_id,
-        expected_status=body.expected_status,
-        expected_reply=body.expected_reply,
+        expected_status=ticket.status,
+        expected_reply=ticket.agent_reply,
         status=body.status,
-        agent_reply=body.agent_reply,
+        agent_reply=reply if body.agent_reply is not None else None,
         category=body.category,
         reviewer_id=body.reviewer_id,
         human_reviewed=True,
     )
-    if updated is None and body.expected_status is not None:
-        raise HTTPException(status_code=409, detail="工单已被修改，请重新打开后再保存")
     if updated is None:
-        raise HTTPException(status_code=500, detail="更新工单失败")
+        raise HTTPException(status_code=409, detail="工单已被修改，请重新打开后再保存")
     return _simplify_ticket_tool_context(updated)

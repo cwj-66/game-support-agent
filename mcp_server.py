@@ -73,15 +73,14 @@ async def lookup_account(user_id: str, fields: str = "") -> dict:
 
 @mcp.tool()
 async def query_knowledge(question: str) -> dict:
-    """查询内部知识库，获取准确的游戏及客服相关信息。
+    """查公共规则、攻略和操作流程，例如换绑条件、申诉入口、充值未到账要准备的材料。
 
-    覆盖范围：游戏攻略/机制/活动、账号操作（注销/换绑/实名）、封号申诉、充值退款、投诉处理等。
-    绝大多数用户问题都应优先使用此工具查询，包括封号、充值、退款等敏感问题。
-
-    流程：HTTP 检索片段 → 本服务摘出并校验原文依据 → Agent generate 节点据此写回复。
+    仅问账号或工单的字段含义时不查知识库。累计充值不能证明单笔订单已支付。
+    此工具不能查询个人支付状态、账号或工单进展。若同时咨询通用流程，只检索流程部分。
+    仅通过原文校验的摘录可以作为答复依据。
 
     Args:
-        question: 用户要查询的问题，例如"原神如何获得原石？"
+        question: 需要查证的通用问题，不带玩家身份信息、订单号或工单号。
     """
     return await _get_rag_client().query_knowledge(question)
 

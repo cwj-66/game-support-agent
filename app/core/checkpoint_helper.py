@@ -38,10 +38,12 @@ async def append_session_messages(
         values.update(extra_state)
 
     g = await get_graph()
-    # 根图无子图：aupdate_state 不能带 checkpoint_ns，否则会报 Subgraph not found
+    # 根图无子图。新会话可能直接进入人工，尚无可推断的上一步节点。
+    # 明确以终点写入，既能连续追加，也不会安排下一轮模型执行。
     await g.aupdate_state(
         {"configurable": {"thread_id": session_id}},
         values,
+        as_node="finish",
     )
 
 

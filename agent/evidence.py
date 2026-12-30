@@ -5,6 +5,7 @@ Original messages remain in the checkpoint for audit; models receive this view.
 """
 import json
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, SystemMessage
+from app.services.human_chat import is_system_event
 from .account_facts import STATUS_LABELS, money_text
 from .tools.knowledge_answer import _quote_matches_source
 
@@ -55,6 +56,10 @@ def evidence_context(state):
     last_user = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=-1)
     calls, evidence, dialogue = {}, [], []
     previous_reply = None
+
+    def append_reply(text):
+        dialogue.append({'speaker': 'assistant', 'content': text, 'authority': '仅供理解对话，不是事实证据'})
+
     for i, message in enumerate(messages):
         if isinstance(message, AIMessage) and message.tool_calls:
             calls.update({call['id']: call for call in message.tool_calls})
@@ -73,11 +78,20 @@ def evidence_context(state):
             # Only the last plain AI message of a completed turn is the customer reply.
             # Planning messages also use AIMessage, but were never shown to the player.
             if previous_reply is not None:
-                dialogue.append({'speaker': 'assistant', 'content': previous_reply, 'authority': '仅供理解对话，不是事实证据'})
+                append_reply(previous_reply)
             dialogue.append({'speaker': 'user', 'content': message.content, 'authority': '用户陈述，尚未经系统核实'})
             previous_reply = None
         elif isinstance(message, AIMessage) and i < last_user and message.content:
-            previous_reply = message.content
+            if is_system_event(message):
+                continue
+            if (message.additional_kwargs or {}).get('human_source'):
+                # 人工可以连续回复多次。每条都是对话上下文，不能作为工具核验结果。
+                if previous_reply is not None:
+                    append_reply(previous_reply)
+                    previous_reply = None
+                append_reply(message.content)
+            else:
+                previous_reply = message.content
     metadata = state.get('metadata') or {}
     # Also support persisted/compact states which retain the validated retrieval result.
     if metadata.get('knowledge_result') is not None and not any(e['source'] == 'query_knowledge' and e['turn'] == 'current' for e in evidence):

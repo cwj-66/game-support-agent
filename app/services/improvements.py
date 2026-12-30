@@ -15,25 +15,15 @@ DIALOGUE_LIMIT = 8
 
 def player_dialogue(messages: list, limit: int = DIALOGUE_LIMIT) -> list[dict[str, str]]:
     """玩家实际看到的对话：每轮只取最后一条 AI 回复，不含查询过程和系统提示。"""
+    from app.services.human_chat import is_system_event, visible_messages
     lines: list[dict[str, str]] = []
-    answer = None
-    for message in messages:
+    for message in visible_messages({"messages": messages}):
         text = message.content if isinstance(message.content, str) else ""
         if isinstance(message, HumanMessage):
-            if answer:
-                lines.append(answer)
-            answer = None
             lines.append({"role": "user", "content": text})
-        elif isinstance(message, AIMessage) and text.strip() and not message.tool_calls and not text.startswith("【系统提示】"):
-            if (message.additional_kwargs or {}).get("human_source"):
-                if answer:
-                    lines.append(answer)
-                answer = None
-                lines.append({"role": "human", "content": text})
-            else:
-                answer = {"role": "agent", "content": text}
-    if answer:
-        lines.append(answer)
+        elif isinstance(message, AIMessage) and text.strip() and not is_system_event(message):
+            role = "human" if (message.additional_kwargs or {}).get("human_source") else "agent"
+            lines.append({"role": role, "content": text})
     return lines[-limit:]
 
 

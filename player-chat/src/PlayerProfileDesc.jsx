@@ -1,4 +1,3 @@
-import { displayText } from './displayText'
 import { statusTag, formatLastLogin, formatRecharge } from './PlayerProfile'
 
 /** 玩家档案字段列表，供聊天页抽屉使用 */
@@ -14,8 +13,8 @@ export function PlayerProfileDesc({ player }) {
       <dt>VIP</dt><dd className="num">VIP{player.vip_level ?? 0}</dd>
       <dt>累计充值</dt><dd className="num">{formatRecharge(player.recharge_total)}</dd>
       <dt>最后登录</dt><dd className="num">{formatLastLogin(player.last_login)}</dd>
-      {player.ban_reason ? <><dt>封禁原因</dt><dd>{displayText(player.ban_reason)}</dd></> : null}
-      {player.abnormal_detail ? <><dt>充值异常</dt><dd>{displayText(player.abnormal_detail)}</dd></> : null}
+      {player.ban_reason ? <><dt>封禁原因</dt><dd>{player.ban_reason}</dd></> : null}
+      {player.abnormal_detail ? <><dt>充值异常</dt><dd>{player.abnormal_detail}</dd></> : null}
     </dl>
   )
 }

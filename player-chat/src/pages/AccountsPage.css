@@ -50,15 +50,6 @@
 .persona-top { display: flex; flex-wrap: wrap; gap: var(--space-1); min-height: 22px; }
 .persona h2 { margin-top: var(--space-3); font-size: var(--text-xl); letter-spacing: -0.015em; }
 .persona-desc { color: var(--muted); font-size: var(--text-sm); line-height: 1.6; }
-.persona-try {
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--surface-side);
-  color: var(--text);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
 .persona-flag { color: var(--warn); font-size: var(--text-xs); line-height: 1.6; }
 
 .persona-stats {
@@ -84,7 +75,6 @@
 
 .persona-enter { width: 100%; margin-top: var(--space-4); }
 
-.accounts-foot { margin-top: var(--space-5); color: var(--muted); font-size: var(--text-sm); }
 
 @media (max-width: 1240px) {
   .accounts-sheet { padding: var(--space-8) var(--space-6) var(--space-6); }
@@ -139,7 +129,7 @@
     grid-template-areas:
       "status stats action"
       "title stats action"
-      "desc try action"
+      "desc note action"
       "user note action";
     align-items: center;
     gap: 10px clamp(16px,3vw,44px);
@@ -151,7 +141,6 @@
   .persona:only-child .persona-desc { grid-area: desc; }
   .persona:only-child .persona-who { grid-area: user; margin: 0; }
   .persona:only-child .persona-stats { grid-area: stats; margin: 0; padding: 0; }
-  .persona:only-child .persona-try { grid-area: try; margin: 0; padding: 0; background: none; }
   .persona:only-child .persona-flag { grid-area: note; }
   .persona:only-child .persona-enter { grid-area: action; margin: 0; }
 }

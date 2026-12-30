@@ -35,6 +35,14 @@
     "status": "escalated",
     "agent_reply": null,
     "session_id": "10002_sess_001",
+    "routing": {
+      "status": "assigned",
+      "category": "ban_appeal",
+      "assignee_id": "support_appeal_01",
+      "reason": "玩家对封禁提出异议，需要核查处罚记录。",
+      "method": "manual",
+      "classified_at": "2026-10-01T19:02:00+08:00"
+    },
     "created_at": "2026-10-01 19:00:00",
     "resolved_at": null
   },
@@ -48,6 +56,14 @@
     "status": "processing",
     "agent_reply": "正在与支付渠道核实",
     "session_id": "10003_sess_001",
+    "routing": {
+      "status": "assigned",
+      "category": "payment",
+      "assignee_id": "support_payment_01",
+      "reason": "充值异常，需要核实支付渠道的订单状态。",
+      "method": "manual",
+      "classified_at": "2026-10-03T15:03:00+08:00"
+    },
     "created_at": "2026-10-03 15:00:00",
     "resolved_at": null
   },

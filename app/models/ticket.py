@@ -1,6 +1,6 @@
 """工单数据模型。"""
 from typing import Optional, List, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 from datetime import datetime
 
 
@@ -52,6 +52,18 @@ class Ticket(BaseModel):
     routing: Optional[dict] = Field(default=None, description="建单后分类、专属队列及分派依据；空值表示尚未分类")
     created_at: str = Field(default_factory=lambda: datetime.now().isoformat())
     resolved_at: Optional[str] = None
+
+    @field_serializer("created_at", "resolved_at", "expedited_at", when_used="json")
+    def timestamp_for_browser(self, value: Optional[str]) -> Optional[str]:
+        # Legacy rows use the application clock. Only attach its offset on the wire,
+        # keeping the stored strings and date-only fixture values intact.
+        if not value or len(value) <= 10:
+            return value
+        try:
+            dt = datetime.fromisoformat(value)
+        except ValueError:
+            return value
+        return (dt if dt.tzinfo else dt.astimezone()).isoformat()
 
 
 class TicketListResponse(BaseModel):

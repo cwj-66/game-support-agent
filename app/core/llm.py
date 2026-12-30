@@ -59,9 +59,14 @@ def get_chat_model(model_name: Optional[str] = None) -> ChatOpenAI:
     return _models[model]
 
 
-async def llm_invoke(llm: Any, messages: list) -> Any:
-    """非流式调用：临时错误最多重试 UPSTREAM_MAX_RETRIES 次。"""
-    return await guarded_call("qwen", lambda: llm.ainvoke(messages))
+async def llm_invoke(llm: Any, messages: list, *, attempt_timeout: float | None = None) -> Any:
+    """非流式调用。短任务可限制每次尝试的耗时，沿用统一的重试与熔断策略。"""
+    async def invoke():
+        if attempt_timeout is None:
+            return await llm.ainvoke(messages)
+        return await asyncio.wait_for(llm.ainvoke(messages), timeout=attempt_timeout)
+
+    return await guarded_call("qwen", invoke)
 
 
 async def llm_stream(llm: Any, messages: list, on_text: Callable[[str], None]) -> str:

@@ -1,5 +1,5 @@
 import { BrowserRouter, Link, Navigate, Routes, Route, useNavigate } from 'react-router-dom'
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AuthProvider, RequireAuth, useAuth } from './auth'
 import PlayerLayout from './layout/PlayerLayout'
 import AccountsPage from './pages/AccountsPage'
@@ -17,15 +17,12 @@ const UIProvider = lazy(() => import('./UIProvider'))
 function ChatEntry() {
   const { player, login } = useAuth()
   const navigate = useNavigate()
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    if (player) return
+    if (player || failed) return
     const controller = new AbortController()
     const { signal } = controller
-    const timeout = setTimeout(() => {
-      controller.abort()
-      navigate('/accounts', { replace: true })
-    }, 8000)
     warmConversation().catch(() => {})
     async function enter() {
       try {
@@ -36,19 +33,22 @@ function ChatEntry() {
         const data = await loginDemoPlayer(account.uid, signal)
         if (!signal.aborted) login(data.token, data.player)
       } catch {
-        if (!signal.aborted) navigate('/accounts', { replace: true })
-      } finally {
-        clearTimeout(timeout)
+        if (!signal.aborted) setFailed(true)
       }
     }
     enter()
-    return () => {
-      clearTimeout(timeout)
-      controller.abort()
-    }
-  }, [player, login, navigate])
+    return () => controller.abort()
+  }, [player, login, navigate, failed])
 
-  return player ? null : <div role="status" className="route-loading">正在打开对话…</div>
+  if (player) return null
+  if (failed) return (
+    <div className="route-loading entry-error">
+      <p role="alert">暂时无法打开对话</p>
+      <button type="button" className="btn btn-primary" onClick={() => setFailed(false)}>重新连接</button>
+      <Link className="btn" to="/accounts">选择测试账号</Link>
+    </div>
+  )
+  return <div role="status" className="route-loading">正在打开对话…</div>
 }
 
 function App() {

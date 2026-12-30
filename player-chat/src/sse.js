@@ -29,12 +29,13 @@ export async function consumeEvents(response, onEvent) {
       let separator
       while ((separator = /\r?\n\r?\n/.exec(buffer))) {
         dispatch(buffer.slice(0, separator.index))
+        if (terminal) return
         buffer = buffer.slice(separator.index + separator[0].length)
       }
       if (done) break
     }
     if (buffer.trim()) dispatch(buffer)
-    if (!terminal) throw new Error('连接中断，回复未完成')
+    if (!terminal) throw new StreamError({ code: 'stream_interrupted', message: '连接中断，回复未完成' })
   } finally {
     await reader.cancel().catch(() => {})
     reader.releaseLock()

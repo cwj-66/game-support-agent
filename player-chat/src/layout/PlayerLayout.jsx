@@ -2,7 +2,7 @@ import Glass from '../components/Glass'
 import { Link, Outlet, useNavigate, useMatch } from 'react-router-dom'
 import { LogoutOutlined, CustomerServiceOutlined } from '@ant-design/icons'
 import { useAuth } from '../auth'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react'
 import BrandMark from '../components/BrandMark'
 import LiquidSelector from '../components/LiquidSelector'
 import './PlayerLayout.css'
@@ -30,8 +30,10 @@ function PlayerLayout() {
 
   const handleLogout = () => {
     notify('已退出当前账号', 1200)
-    logout()
-    navigate('/accounts', { replace: true })
+    startTransition(() => {
+      navigate('/accounts', { replace: true })
+      logout()
+    })
   }
 
   const requireAccount = (event) => {

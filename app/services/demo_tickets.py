@@ -85,7 +85,8 @@ class DemoTicketStore:
             rows = self.rows(conn, player_uid)
         rows = sorted((t for t in rows if not status or t.status == status), key=lambda t: (t.created_at, t.ticket_id), reverse=True)
         if queue == 'unassigned':
-            rows = [t for t in rows if not t.routing or t.routing.get('status') != 'assigned']
+            rows = [t for t in rows if t.status != 'resolved'
+                    and (not t.routing or t.routing.get('status') != 'assigned')]
         elif queue:
             rows = [t for t in rows if t.routing and t.routing.get('status') == 'assigned' and t.routing.get('category') == queue]
         return rows[(page-1)*page_size:page*page_size], len(rows)
@@ -135,7 +136,7 @@ class DemoTicketStore:
                              (self.visitor, request_key, ticket.ticket_id, ticket.reused))
             return ticket
 
-    def update(self, ticket_id, expected_status=None, expected_reply=None, **fields):
+    def update(self, ticket_id, expected_status=None, expected_reply=None, expected_routing=None, **fields):
         original_id = ticket_id
         ticket_id = LEGACY_TICKET_IDS.get(ticket_id, ticket_id)
         with self.transaction() as conn:
@@ -145,6 +146,8 @@ class DemoTicketStore:
             if not row:
                 return None
             ticket = Ticket(**json.loads(row[0]))
+            if 'routing' in fields and (ticket.status == 'resolved' or ticket.routing != expected_routing):
+                return None
             if expected_status is not None and (ticket.status, ticket.agent_reply) != (expected_status, expected_reply):
                 return None
             data = {key: value for key, value in fields.items() if value is not None}

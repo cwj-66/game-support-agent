@@ -10,6 +10,10 @@ HumanSessionAction = Literal["continue", "close"]
 class PendingHumanSession(BaseModel):
     """待接待会话（展示在客服工作台）"""
     session_id: str = Field(..., description="会话ID")
+    player_uid: Optional[str] = None
+    handoff_id: Optional[str] = None
+    joined: bool = False
+    idle_deadline: Optional[str] = Field(default=None, description="等待玩家回复的截止时间 ISO8601")
     user_query: str = Field(..., description="用户原始问题")
     agent_response: str = Field(..., description="Agent 最后回复或问题摘要")
     interrupt_reason: str = Field(..., description="转人工原因")
@@ -19,6 +23,8 @@ class PendingHumanSession(BaseModel):
     pending_content: Optional[str] = Field(default=None, description="上下文摘要（客服参考）")
     last_user_at: Optional[str] = Field(default=None, description="用户最后发言时间 ISO8601")
     last_agent_at: Optional[str] = Field(default=None, description="客服最后发言时间 ISO8601")
+    last_sender: Optional[Literal["player", "staff"]] = None
+    last_message: Optional[str] = Field(default=None, description="接待期间最近一条非系统消息的预览")
 
 
 class HumanReplyResponse(BaseModel):

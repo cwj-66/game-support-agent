@@ -1,5 +1,4 @@
 import LiquidSelector from './LiquidSelector'
-import { displayText } from '../displayText'
 import { useEffect, useState } from 'react'
 import message from 'antd/es/message'
 import { CopyOutlined, CheckOutlined, ThunderboltOutlined, CommentOutlined, ArrowRightOutlined, BookOutlined,
@@ -61,19 +60,16 @@ export function ExamplePanel({ uid, onUse, input, disabled }) {
       message.success('已复制问题')
     } catch {
       onUse(text)
-      message.info('问题已填入输入框，可直接发送或手动复制')
+      message.info('复制失败，问题已填入输入框')
     }
   }
-  const item = ({ question, id, label, expected_no_answer: boundary }, step) => {
+  const item = ({ question, id, label }, step) => {
     const selected = input === question
     return <li key={question} className={selected ? 'is-filled' : ''}>
       <button type="button" className="ask example-question" disabled={disabled}
         onClick={() => onUse(question)} title={question} aria-description={question}>
         {step != null && <span className="ask-step">{step}</span>}
-        <span>
-          {label || questionLabels[id] || question}
-          {boundary && <span className="ask-note example-boundary-note">边界测试，知识库中没有价格信息</span>}
-        </span>
+        <span>{label || questionLabels[id] || question}</span>
         {selected ? <CheckOutlined className="ask-arrow" aria-label="已填入" /> :
           <ArrowRightOutlined className="ask-arrow" aria-label="填入输入框" />}
       </button>
@@ -102,7 +98,6 @@ export function ExamplePanel({ uid, onUse, input, disabled }) {
         { value: true, icon: <CommentOutlined />, label: '多轮追问' },
       ]} />
     <div className="example-scroll" key={String(multi)}>
-      <p className="example-hint">{multi ? '按顺序逐句提问' : '点选后可编辑再发送'}</p>
       {multi ? threads.map(thread => group(thread.title, null,
         thread.questions.map((question, i) => ({ question, label: followupLabels[thread.id]?.[i] })), true,
       )) : <>
@@ -119,7 +114,6 @@ export function ExamplePanel({ uid, onUse, input, disabled }) {
 }
 
 const PHASE_LABELS = { connecting: '提交中', queued: '排队中', running: '处理中' }
-const GHOST_STEPS = ['分析请求', '执行工具', '组织回复']
 
 /** 等待提示：排队位置只在服务端给出时展示；入场前不展示任何执行步骤 */
 function waitingText(phase, queuePosition) {
@@ -133,7 +127,7 @@ const colors = { reasoning: 'reason', tool_exec: 'tool', generate: 'answer' }
 function ToolRows({ tools }) {
   return <ul className="subtools">{tools.map((tool, i) =>
     <li key={tool.id || i}>
-      <code title={displayText(tool.label)}>{tool.name}</code>
+      <code title={tool.label}>{tool.name}</code>
       {tool.status === 'failed' ? '失败' : tool.status === 'running' ? '进行中' : <CheckOutlined aria-label="完成" />}
     </li>)}</ul>
 }
@@ -147,7 +141,7 @@ function DurationStrip({ stages, durations, total }) {
   if (!total || !durations.some(Boolean)) return null
   return <div className="duration-strip" aria-hidden="true">
     {stages.map((step, i) => <i key={i}
-      title={`${displayText(step.label)}：${durations[i]} ms`}
+      title={`${step.label}：${durations[i]} ms`}
       style={{ width: durations[i] / total * 100 + '%', background: `var(--phase-${colors[step.name] || 'reason'})` }} />)}
   </div>
 }
@@ -168,8 +162,8 @@ function TraceDetail({ trace, complete = false, clock }) {
   const quotedSource = quote && trace.sources?.find(source => source.text?.replace(/\s/g, '').includes(quote.replace(/\s/g, '')))
   return <div className="trace-detail">
     {clock && <div className="trace-clock">{clock}<DurationStrip stages={stages} durations={durations} total={total} /></div>}
-    <h3>执行步骤</h3>
-    {total > 0 && <div className="axis num">
+    {(stages.length > 0 || tools.length > 0) && <h3>执行步骤</h3>}
+    {stages.length > 0 && total > 0 && <div className="axis num">
       {[0, 1, 2, 3, 4].map(tick => {
         const ms = Math.round(total * tick / 4)
         return <span key={tick}>{total >= 1000 ? Math.round(ms / 10) / 100 : ms / 1000}s</span>
@@ -181,7 +175,7 @@ function TraceDetail({ trace, complete = false, clock }) {
       return <li key={i}>
         <div className="phase">
           {running && <i className="pulse" />}
-          {displayText(step.label)} <code>{step.name}</code>
+          {step.label} <code>{step.name}</code>
           <span className="num">{running ? '进行中' : step.duration_ms != null ? step.duration_ms + ' ms' : '—'}</span>
         </div>
         <div className="rail">{total > 0 && durations[i] > 0 && <i className={complete ? 'grow' : ''} style={{
@@ -216,8 +210,9 @@ export function TracePanel({ trace, sending, phase = 'idle', queuePosition = nul
     return () => clearInterval(timer)
   }, [sending])
   const elapsed = sending ? Math.max(0, (clock - startedAt) / 1000) : (trace?.execution_time_ms || 0) / 1000
-  const statusLabel = sending ? PHASE_LABELS[phase] || '处理中' : error ? '未完成' : trace ? '已完成' : '等待提问'
-  const statusTone = sending ? 'chip-accent chip-live' : error ? 'chip-danger' : trace ? 'chip-ok' : ''
+  const failed = error || (!humanMode && trace?.reply_generation?.mode === 'service_unavailable')
+  const statusLabel = sending ? PHASE_LABELS[phase] || '处理中' : failed ? '未完成' : humanMode ? '人工接待' : trace ? '已完成' : '等待提问'
+  const statusTone = sending ? 'chip-accent chip-live' : failed ? 'chip-danger' : trace ? 'chip-ok' : ''
   const timer = (sending || trace?.execution_time_ms != null) && <>
     <span>{sending && phase !== 'running' ? '已等待' : '本轮用时'}</span>
     <strong className="num">{elapsed.toFixed(1)}</strong><span>秒</span>
@@ -229,11 +224,7 @@ export function TracePanel({ trace, sending, phase = 'idle', queuePosition = nul
 
     {(error || !trace?.execution_trace) && timer && <div className="trace-clock">{timer}</div>}
 
-    {error ? <p className="trace-error" role="alert">{error}</p> : trace?.execution_trace ? <TraceDetail trace={trace} clock={timer} complete={!sending && !!startedAt} /> : <>
-      <p className="trace-empty-text">{sending ? waitingText(phase, queuePosition) : humanMode ? '人工客服接待中' : '提问后显示处理步骤'}</p>
-      {!humanMode && <ol className="ledger trace-ghost" aria-hidden="true">{GHOST_STEPS.map((label) => <li key={label} className="ledger-row">
-        <span className="ledger-mark" /><span className="ledger-label">{label}</span><span className="ledger-value">—</span>
-      </li>)}</ol>}
-    </>}
+    {error ? <p className="trace-error" role="alert">{error}</p> : trace?.execution_trace ? <TraceDetail trace={trace} clock={timer} complete={!sending} /> :
+      sending && <p className="trace-empty-text">{humanMode ? '正在发送消息' : waitingText(phase, queuePosition)}</p>}
   </aside>
 }

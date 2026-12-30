@@ -1,4 +1,3 @@
-import { displayText } from '../displayText'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -16,8 +15,8 @@ import SupportDrawer from '../components/SupportDrawer'
 import Glass from '../components/Glass'
 import { StatusFilter, TicketStatus } from '../components/GlassSelect'
 import { routingLabel } from '../supportTeams'
-import { apiFetch, readError } from '../api'
-import { useAuth } from '../auth'
+import { readError } from '../api'
+import usePlayerApi from '../usePlayerApi'
 import {
   CATEGORY_MAP,
   formatTime,
@@ -38,7 +37,7 @@ function TicketRow({ ticket, selected, onSelect }) {
         </time>
       </span>
       <span className="request-line">
-        <strong>{displayText(title)}</strong>
+        <strong>{title}</strong>
         <RightOutlined aria-hidden="true" />
       </span>
       <span className="request-ref"><span className="code">{ticket_id}</span>
@@ -79,12 +78,12 @@ function TicketDetail({ ticket }) {
           <button type="button" onClick={copyId} aria-label="复制工单号" title="复制工单号"><CopyOutlined /></button>
         </div>
         <div className="request-title">
-          <h2>{displayText(ticket.title)}</h2>
+          <h2>{ticket.title}</h2>
           <TicketStatus status={status} />
         </div>
       </header>
       <dl className="request-meta">
-        <div><dt>问题分类</dt><dd>{CATEGORY_MAP[category] || displayText(category) || '待分类'}</dd></div>
+        <div><dt>问题分类</dt><dd>{CATEGORY_MAP[category] || category || '待分类'}</dd></div>
         <div><dt>优先级</dt><dd>{priorityChip(ticket.priority)}</dd></div>
         <div className="meta-time"><dt>提交时间</dt><dd className="num">{formatTime(ticket.created_at)}</dd></div>
         {human_reviewed != null && <div><dt>人工复核</dt><dd>{human_reviewed ? '已复核' : '未经复核'}</dd></div>}
@@ -96,16 +95,16 @@ function TicketDetail({ ticket }) {
         </div>
         <ol className="request-progress">
           <ProgressItem icon={<FileTextOutlined />} title="问题描述">
-            {displayText(ticket.description)}
+            {ticket.description}
           </ProgressItem>
           {ticket.interrupt_reason && <ProgressItem icon={<CustomerServiceOutlined />} title="转人工处理">
-            {displayText(ticket.interrupt_reason)}
+            {ticket.interrupt_reason}
           </ProgressItem>}
           {team !== '待分派' &&
             <ProgressItem icon={<CustomerServiceOutlined />} title={`已分派给${team}`} date={routing.classified_at} />}
           {ticket.expedited_at && <ProgressItem icon={<ClockCircleOutlined />} title="已催办" date={ticket.expedited_at} />}
           {agent_reply ? (
-            <ProgressItem icon={<MessageOutlined />} title="客服回复">{displayText(agent_reply)}</ProgressItem>
+            <ProgressItem icon={<MessageOutlined />} title="客服回复">{agent_reply}</ProgressItem>
           ) : (
             <ProgressItem icon={<ClockCircleOutlined />} title={status === 'resolved' ? '暂无客服回复' : '等待客服回复'} />
           )}
@@ -118,7 +117,7 @@ function TicketDetail({ ticket }) {
 
 function TicketsPage() {
   const screens = Grid.useBreakpoint()
-  const { logout } = useAuth()
+  const apiFetch = usePlayerApi()
   const [tickets, setTickets] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -131,11 +130,13 @@ function TicketsPage() {
   const [detailLoading, setDetailLoading] = useState(false)
   const [currentTicket, setCurrentTicket] = useState(null)
 
-  const listRequest = useRef(0)
-  const detailRequest = useRef(0)
+  const listRequest = useRef(null)
+  const detailRequest = useRef(null)
   const drawerTrigger = useRef(null)
   const fetchTickets = useCallback(async () => {
-    const request = ++listRequest.current
+    listRequest.current?.abort()
+    const controller = new AbortController()
+    listRequest.current = controller
     setLoading(true)
     setLoadError(false)
     try {
@@ -145,20 +146,20 @@ function TicketsPage() {
       })
       if (statusFilter) params.set('status', statusFilter)
 
-      const res = await apiFetch(`/ticket/list?${params}`)
-      if (request !== listRequest.current) return
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+      const res = await apiFetch(`/ticket/list?${params}`, { signal })
+      if (controller.signal.aborted) return
       if (!res.ok) {
-        if (res.status === 401) {
-          logout()
-          message.error('登录已过期，请重新选择测试账号')
-        } else {
+        if (res.status !== 401) {
+          const detail = await readError(res, '工单暂时加载失败，请稍后重试')
+          if (controller.signal.aborted) return
           setLoadError(true)
-          message.error((await readError(res, '工单暂时加载失败，请稍后重试')).message)
+          message.error(detail.message)
         }
         return
       }
       const data = await res.json()
-      if (request !== listRequest.current) return
+      if (controller.signal.aborted) return
       const lastPage = Math.max(1, Math.ceil((data.total || 0) / pageSize))
       if (page > lastPage) {
         setPage(lastPage)
@@ -169,45 +170,57 @@ function TicketsPage() {
       setCurrentTicket(previous => rows.find(row => row.ticket_id === previous?.ticket_id) || null)
       setTotal(data.total || 0)
     } catch {
-      if (request !== listRequest.current) return
+      if (controller.signal.aborted) return
       setLoadError(true)
       message.error('工单暂时无法加载，请稍后重试')
     } finally {
-      if (request === listRequest.current) setLoading(false)
+      if (!controller.signal.aborted) setLoading(false)
     }
-  }, [page, pageSize, statusFilter, logout])
+  }, [page, pageSize, statusFilter, apiFetch])
 
   useEffect(() => {
     fetchTickets()
+    return () => {
+      listRequest.current?.abort()
+      detailRequest.current?.abort()
+    }
   }, [fetchTickets])
 
   const openDetail = async (ticket, trigger) => {
     drawerTrigger.current = trigger
-    const request = ++detailRequest.current
+    detailRequest.current?.abort()
+    const controller = new AbortController()
+    detailRequest.current = controller
     setDrawerOpen(!screens.md)
     setDetailLoading(true)
     setCurrentTicket(ticket)
     try {
-      const res = await apiFetch(`/ticket/${ticket.ticket_id}`)
-      if (request !== detailRequest.current) return
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20000)])
+      const res = await apiFetch(`/ticket/${ticket.ticket_id}`, { signal })
+      if (controller.signal.aborted) return
       if (!res.ok) {
-        message.error('获取工单详情失败')
-        setDrawerOpen(false)
+        if (res.status === 401) return
+        if (res.status === 403 || res.status === 404) {
+          closeDrawer()
+          message.warning('这张工单已不可用，正在刷新列表')
+          fetchTickets()
+          return
+        }
+        message.error('工单详情暂时无法更新，已保留上次的记录')
         return
       }
       const data = await res.json()
-      if (request === detailRequest.current) setCurrentTicket(data)
+      if (!controller.signal.aborted) setCurrentTicket(data)
     } catch {
-      if (request !== detailRequest.current) return
-      message.error('网络异常')
-      setDrawerOpen(false)
+      if (controller.signal.aborted) return
+      message.error('网络异常，已保留上次的记录')
     } finally {
-      if (request === detailRequest.current) setDetailLoading(false)
+      if (!controller.signal.aborted) setDetailLoading(false)
     }
   }
 
   const closeDrawer = () => {
-    detailRequest.current++
+    detailRequest.current?.abort()
     setDrawerOpen(false)
     setCurrentTicket(null)
     setDetailLoading(false)

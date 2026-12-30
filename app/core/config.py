@@ -148,6 +148,7 @@ class Settings(BaseSettings):
     UPSTREAM_RETRY_MAX_WAIT_SECONDS: float = Field(default=2, ge=0, description="单次重试最长退避（含 Retry-After）")
     MCP_TOOL_TIMEOUT_SECONDS: float = Field(default=15, gt=0, description="账号/工单 MCP 工具超时")
     MCP_KNOWLEDGE_TIMEOUT_SECONDS: float = Field(default=60, gt=0, description="知识查询 MCP 工具超时（含检索与作答）")
+    KNOWLEDGE_EXTRACT_TIMEOUT_SECONDS: float = Field(default=15, gt=0, description="知识库原文摘录单次尝试超时，不影响正常对话")
     RAG_TIMEOUT_SECONDS: float = Field(default=30, gt=0, description="RAG 检索 HTTP 超时")
     BREAKER_FAILURE_THRESHOLD: int = Field(default=5, ge=1, description="窗口内连续失败多少次后熔断")
     BREAKER_WINDOW_SECONDS: float = Field(default=60, gt=0, description="熔断统计窗口")

@@ -15,7 +15,7 @@ const icons = {
 }
 
 const queues = [
-  { heading: '接待', to: '/admin', icon: <InboxOutlined />, label: '待接待会话' },
+  { heading: '接待', to: '/admin', icon: <InboxOutlined />, label: '人工接待' },
   { to: '/admin/tickets', icon: <FileTextOutlined />, label: '全部工单' },
   { to: '/admin/improvements', icon: <FormOutlined />, label: '待改进问题' },
   ...SUPPORT_TEAMS.map((team, i) => ({

@@ -99,7 +99,9 @@ function inline(value, offset, frame) {
 // Bold text and ticket rows inside one paragraph or list item.
 function rich(text, offset, frame) {
   let at = offset
-  return text.split('**').map((run, index) => {
+  // Only paired, standalone markers are bold. Preserve masks in identifiers
+  // such as 138****5555 or AB**12 in both streamed and completed replies.
+  return text.split(/(?<![\w*])\*\*(?!\s)([^*\n]+)(?<!\s)\*\*(?![\w*])/g).map((run, index) => {
     const Tag = index % 2 ? 'strong' : 'span'
     const start = at
     at += run.length + 2
@@ -174,7 +176,8 @@ function LiveReply({ text, live, onSettled }) {
   </div>
 }
 
-export default memo(function StreamingText({ text, animate, live, onSettled }) {
+export default memo(function StreamingText({ text, animate, live, onSettled, literal }) {
+  if (literal) return inline(text, 0, null)
   if (!animate) return formatReply(text, null, true)
   return <LiveReply text={text} live={live} onSettled={onSettled} />
 })

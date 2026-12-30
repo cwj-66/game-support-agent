@@ -1,6 +1,5 @@
 import Glass from '../components/Glass'
 import LiquidSelector from '../components/LiquidSelector'
-import { displayText } from '../displayText'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { loadDemoPlayers, loginDemoPlayer } from '../demoPlayers'
@@ -35,8 +34,8 @@ function AccountsPage() {
   }, [loggingUid])
 
   useEffect(() => {
-    if (!location.state?.needAccount) return
-    setNotice('请先选择一个测试账号')
+    if (!location.state?.needAccount && !location.state?.expired) return
+    setNotice(location.state.expired ? '登录已过期，请重新选择测试账号' : '请先选择一个测试账号')
     navigate('.', { replace: true, state: { from: location.state.from } })
   }, [location.state, navigate])
 
@@ -48,7 +47,7 @@ function AccountsPage() {
         const data = await loadDemoPlayers()
         if (!cancelled) setPlayers(Array.isArray(data) ? data : [])
       } catch (error) {
-        setNotice(error.message || '账号加载失败，请稍后重试')
+        if (!cancelled) setNotice(error.name === 'TimeoutError' ? '获取账号超时' : '获取测试账号失败')
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -71,7 +70,6 @@ function AccountsPage() {
     warmConversation().catch(() => {})
     const controller = new AbortController()
     loginRequest.current = controller
-    const timeout = setTimeout(() => controller.abort(), 8000)
     try {
       const data = await loginDemoPlayer(uid, controller.signal)
       if (controller.signal.aborted) return
@@ -79,9 +77,8 @@ function AccountsPage() {
       const to = location.state?.from?.pathname || '/chat'
       navigate(to, { replace: true })
     } catch (error) {
-      setNotice(error.name === 'AbortError' ? '连接超时，请重新选择账号重试。' : '暂时无法连接演示，请稍后重试。')
+      if (!controller.signal.aborted) setNotice(error.name === 'TimeoutError' ? '连接超时，请重新选择账号重试。' : '暂时无法连接演示，请稍后重试。')
     } finally {
-      clearTimeout(timeout)
       loginRequest.current = null
       setLoggingUid('')
     }
@@ -114,7 +111,6 @@ function AccountsPage() {
         ) : visible.length === 0 ? (
           <div className="tickets-empty">
             <h2>{players.length ? '没有这个状态的账号' : '暂时没有拿到测试账号'}</h2>
-            <p>{players.length ? '换一个筛选条件看看。' : '刷新页面再试一次。'}</p>
             {players.length ? <Glass className="btn" onClick={() => setStatusFilter('all')}>显示全部账号</Glass>
               : <Glass className="btn" onClick={() => window.location.reload()}>刷新页面</Glass>}
           </div>
@@ -128,8 +124,7 @@ function AccountsPage() {
                   <div className="persona-top">{statusTag(p.status)}{selected && <span className="chip chip-accent">当前账号</span>}</div>
                   <h2>{scenario?.title || p.nickname}</h2>
                   <p className="persona-desc">{scenario?.description || scenarioOf(p)}</p>
-                  {scenario?.questions?.[0] && <p className="persona-try">可以问：{scenario.questions[0]}</p>}
-                  {(p.ban_reason || p.abnormal_detail) && <p className="persona-flag">{p.ban_reason ? `封禁原因：${displayText(p.ban_reason)}` : `充值异常：${displayText(p.abnormal_detail)}`}</p>}
+                  {(p.ban_reason || p.abnormal_detail) && <p className="persona-flag">{p.ban_reason ? `封禁原因：${p.ban_reason}` : `充值异常：${p.abnormal_detail}`}</p>}
                   <dl className="persona-stats">
                     <div><dt>等级</dt><dd className="num">Lv.{p.level ?? '—'}</dd></div>
                     <div><dt>VIP</dt><dd className="num">{p.vip_level ?? 0}</dd></div>
@@ -145,7 +140,6 @@ function AccountsPage() {
             })}
           </ul>
         )}
-        <p className="accounts-foot">账号和资料均为模拟数据</p>
       </section>
     </div>
   )

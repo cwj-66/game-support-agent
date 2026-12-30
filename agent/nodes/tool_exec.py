@@ -16,6 +16,13 @@ from app.core.resilience import guarded_call
 MAX_REACT_ROUNDS = 5
 
 
+def _read_key(name: str, args: dict) -> tuple[str, str]:
+    # 与 RAGClient 的缓存键一致，只忽略问题首尾空白，保留原始调用参数。
+    if name == "query_knowledge" and isinstance(args.get("question"), str):
+        args = {**args, "question": args["question"].strip()}
+    return name, json.dumps(args, sort_keys=True, ensure_ascii=False)
+
+
 def _tool_result_text(result: Any) -> str:
     """将 MCP 文本内容块还原为工具返回的 JSON 文本。"""
     if isinstance(result, list):
@@ -165,35 +172,50 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             }
 
     # Batch only independent reads selected by the model. Mutations above remain sequential.
-    scheduled, signatures = {}, set()
+    # create_turn_input 每条玩家消息重置 tool_calls。历史消息不参与本轮去重。
+    seen = {
+        _read_key(r["tool"], r["input"]): r for r in prev_tool_calls
+        if r.get("tool") and isinstance(r.get("input"), dict)
+    }
+    prepared = []
+    scheduled, signatures = {}, set(seen)
     for call in last_ai.tool_calls:
         name = call['name']
         args = dict(call['args'])
+        # 账号/工单查询强制使用 JWT 验证的 user_id，签名和实际调用共用一份参数。
         if name in ('lookup_account', 'check_ticket'):
             args['user_id'] = state.get('user_id', '')
-        signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
-        duplicate = any(r.get('tool') == name and r.get('input') == args for r in prev_tool_calls)
-        if name in ('lookup_account', 'check_ticket', 'query_knowledge') and name in tools_map and not duplicate and signature not in signatures:
+        signature = _read_key(name, args)
+        prepared.append((call["id"], name, args, signature))
+        if name in ('lookup_account', 'check_ticket', 'query_knowledge') and name in tools_map and signature not in signatures:
             signatures.add(signature)
             emit_event({'type': 'tool', 'id': call['id'], 'name': name, 'label': TOOLS.get(name, name), 'status': 'running'})
             scheduled[call['id']] = _invoke_query(tools_map[name], name, args, settings)
     completed = dict(zip(scheduled, await asyncio.gather(*scheduled.values(), return_exceptions=True)))
 
-    for tc in last_ai.tool_calls:
-        tool_name: str = tc["name"]
-        tool_args: dict = dict(tc["args"])
-        tool_call_id: str = tc["id"]
-
-        # 账号/工单查询强制使用 state 中的 user_id（来自 JWT，不可被 LLM 伪造）
-        if tool_name in ("check_ticket", "lookup_account"):
-            tool_args["user_id"] = state.get("user_id", "")
-
+    for tool_call_id, tool_name, tool_args, signature in prepared:
         record = {
             "tool": tool_name,
             "input": tool_args,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "status": "started",
         }
+
+        previous = seen.get(signature)
+        if previous is None:
+            seen[signature] = record
+        elif tool_name == "query_knowledge":
+            # 每个调用 ID 都要有 ToolMessage。复用实际原文或失败结果，不重试、
+            # 不重复上报执行事件，也不覆盖后续不同问题的证据和来源。
+            content = previous.get("output")
+            if content is None:
+                content = json.dumps({
+                    "has_answer": False, "error": previous.get("error") or "知识查询未返回结果",
+                }, ensure_ascii=False)
+            tool_messages.append(ToolMessage(content=content, name=tool_name, tool_call_id=tool_call_id))
+            if not scheduled:
+                metadata["tool_repeated_call"] = True
+            continue
 
         if tool_name in TOOLS and tool_call_id not in completed:
             emit_event({"type": "tool", "id": tool_call_id, "name": tool_name, "label": TOOLS[tool_name], "status": "running"})
@@ -211,14 +233,7 @@ async def tool_exec_node(state: AgentState) -> Dict[str, Any]:
             tool_call_records.append(record)
             continue
 
-        is_duplicate = False
-        if tool_name in ("check_ticket", "lookup_account"):
-            for prev_call in [*prev_tool_calls, *tool_call_records]:
-                if prev_call.get("tool") == tool_name and prev_call.get("input") == tool_args:
-                    is_duplicate = True
-                    break
-
-        if is_duplicate:
+        if previous is not None and tool_name in ("check_ticket", "lookup_account"):
             result_str = json.dumps({
                 "status": "duplicate",
                 "message": f"已查询过相同内容，结果为最终状态，请勿重复查询。请直接回复用户。",

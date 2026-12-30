@@ -51,6 +51,7 @@
 .convo-state { color: var(--muted); font-size: 12px; }
 .convo-actions .btn { border-radius: 8px; padding-inline: 10px; }
 .convo-actions .btn-quiet { color: #505d71; }
+.convo-actions .human-request { color: var(--accent); }
 .convo-actions .panel-button { margin-left: 6px; }
 .panel-button, .copy-reply {
   display: grid;
@@ -296,6 +297,10 @@
 }
 .offer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .offer-actions .btn { min-height: 40px; }
+.handoff-drawer label { display: block; margin-bottom: 8px; }
+.handoff-drawer textarea.ant-input { font-size: 16px; resize: vertical; }
+.handoff-drawer .offer-actions { justify-content: flex-end; }
+.handoff-deadline { color: var(--warn); margin-bottom: 8px; text-align: center; font-size: 13px; }
 
 /* Composer */
 .composer-dock {
@@ -336,17 +341,6 @@
 .composer .ant-input:focus-visible { outline: none; }
 .composer.is-disabled { cursor: not-allowed; }
 .composer-tools { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
-.composer .ant-input:not(:placeholder-shown) + .composer-tools .composer-hint { display: none; }
-.composer-hint { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
-.composer-hint kbd {
-  font: 11px/17px var(--font-ui);
-  padding: 0 4px;
-  background: #fff;
-  border: 1px solid #dbe0e6;
-  border-radius: 4px;
-  box-shadow: 0 1px 1px #1d25300a;
-}
-.composer-hint kbd:nth-of-type(2) { margin-left: 9px; }
 .composer .composer-send {
   width: 34px;
   min-height: 34px;
@@ -375,7 +369,7 @@
 @media (hover: hover) and (pointer: fine) {
   .msg:not(:hover,:focus-within) .copy-reply { opacity: 0; }
   .copy-reply:hover { background: #f0f3f7; color: var(--ink); }
-  .convo-actions .btn-quiet:nth-child(2):hover { color: var(--danger); --lens-color: #fceded; }
+  .convo-actions .end-chat:hover { color: var(--danger); --lens-color: #fceded; }
   .msg-text a:hover { text-decoration: underline; text-underline-offset: 3px; }
   .welcome-card:hover { color: var(--accent-hover); background: var(--accent-soft); }
   .ticket-copy:hover { color: var(--accent-hover); }
@@ -450,7 +444,6 @@
   scrollbar-color: var(--line-strong) transparent;
   overscroll-behavior: contain;
 }
-.example-hint { margin: 12px 0 0; font-size: 12px; color: var(--muted); }
 .example-group h3 {
   align-items: center;
   gap: 6px;
@@ -533,7 +526,6 @@
   font-size: 15px;
   border-radius: 9px;
 }
-.ask-note { display: block; margin-top: 3px; color: var(--warn); font-size: var(--text-xs); }
 .more { display: flex; align-items: center; gap: 6px; margin: 5px auto 0; padding: 5px 10px; color: var(--accent-hover); font-size: 13px; }
 .more .anticon { font-size: 10px; }
 .more[aria-expanded=true] .anticon { transform: rotate(180deg); }
@@ -645,9 +637,6 @@
 .subtools li { position: relative; margin: 5px 0; color: var(--muted); }
 .subtools li::before { content: ''; position: absolute; left: -13px; width: 9px; top: 50%; border-bottom: 1px solid var(--line-strong); }
 .subtools .anticon { color: var(--ok); font-size: 12px; }
-.ledger-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; color: var(--muted); font-size: 13px; }
-.ledger-row .ledger-value { margin-left: auto; }
-.ledger-row .ledger-mark { width: 8px; height: 8px; border: 1px solid var(--line-strong); border-radius: 50%; }
 .trace-empty-text { margin-block: 20px; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .trace-error { margin-top: 20px; padding: 12px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
 .evidence-note { margin-bottom: 8px; font-size: 13px; }
@@ -716,14 +705,15 @@
   .trace-panel .evidence blockquote { line-height: 1.6; }
 }
 
-/* Profile drawer */
-.chat-profile-hint { padding: var(--space-3); border-radius: var(--radius); background: var(--accent-soft); color: var(--ink); font-size: var(--text-sm); line-height: 1.6; }
-
 /* Examples as a bottom sheet on narrow screens */
 .examples-sheet .examples { margin-inline: -6px; height: 100%; }
 .examples-sheet .ant-drawer-body { padding: 0 18px 12px; background: var(--surface-side); }
 .examples-sheet .example-group h3 { margin: 14px 0 7px; }
 .examples-sheet .ant-drawer-content { border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+
+@media (min-width: 1101px) and (max-width: 1170px) {
+  .convo-actions .btn { padding-inline: 6px; }
+}
 
 /* Narrow viewports use the question drawer and a single reading column. */
 @media (max-width: 1100px) {
@@ -763,8 +753,11 @@
   .composer { gap: 8px; border-radius: 18px; }
   .composer .ant-input { font-size: 16px; line-height: 1.6; padding: 7px 0 !important; }
   .composer .composer-send { min-height: 44px; width: 44px; }
-  .composer-hint { display: none; }
   .ask { min-height: 44px; }
+}
+@media (max-width: 360px) {
+  .convo-actions { gap: 0; }
+  .convo-actions .btn { padding-inline: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-page button:enabled:active { transform: none; }

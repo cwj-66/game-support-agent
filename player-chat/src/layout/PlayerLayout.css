@@ -102,6 +102,16 @@
 }
 .player-main > [hidden] { display: none; }
 
+.player-main .entry-error {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  padding-inline: var(--space-2);
+}
+.entry-error p { flex-basis: 100%; }
+.entry-error .btn { min-height: 44px; }
+
 @media (max-width: 1100px) {
   .topbar-bar { gap: var(--space-4); }
   .topbar-bar .topnav .lsel-item { padding: 0 12px; }

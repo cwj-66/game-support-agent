@@ -24,7 +24,7 @@ def _dt_to_str(value: Any) -> Optional[str]:
     if value is None:
         return None
     if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%dT%H:%M:%S")
+        return value.isoformat()
     return str(value)
 
 
@@ -77,14 +77,26 @@ def init_db() -> None:
             ) ENGINE=InnoDB""")
 
 
-def save_ticket_routing(ticket_id, routing):
+def save_ticket_routing(ticket_id, routing, *, expected_routing=None) -> bool:
+    """Only replace the exact snapshot read by the caller. None means first assignment."""
     if store := current_store():
-        return store.update(ticket_id, routing=routing)
+        return store.update(ticket_id, routing=routing, expected_routing=expected_routing) is not None
+    ticket_id = LEGACY_TICKET_IDS.get(ticket_id, ticket_id)
     with get_mysql_conn() as conn:
         with conn.cursor() as cur:
+            # Lock the parent too, since a first assignment has no routing row to lock.
+            cur.execute('SELECT status FROM support_tickets WHERE ticket_id=%s FOR UPDATE', (ticket_id,))
+            parent = cur.fetchone()
+            if not parent or parent['status'] == 'resolved':
+                return False
+            cur.execute('SELECT payload FROM ticket_routing WHERE ticket_id=%s FOR UPDATE', (ticket_id,))
+            row = cur.fetchone()
+            if (json.loads(row['payload']) if row else None) != expected_routing:
+                return False
             cur.execute('INSERT INTO ticket_routing(ticket_id,payload) VALUES (%s,%s) '
                         'ON DUPLICATE KEY UPDATE payload=VALUES(payload)',
                         (ticket_id, json.dumps(routing, ensure_ascii=False)))
+    return True
 
 
 def create_ticket(
@@ -179,7 +191,7 @@ def list_tickets(
         params.append(player_uid)
 
     if queue == 'unassigned':
-        conditions.append("(r.payload IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(r.payload,'$.status')) != 'assigned')")
+        conditions.append("t.status != 'resolved' AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.payload,'$.status')), '') != 'assigned'")
     elif queue:
         conditions.append("JSON_UNQUOTE(JSON_EXTRACT(r.payload,'$.category')) = %s AND JSON_UNQUOTE(JSON_EXTRACT(r.payload,'$.status')) = 'assigned'")
         params.append(queue)
@@ -192,7 +204,7 @@ def list_tickets(
             cur.execute(
                 f"""
                 SELECT t.*, r.payload AS routing_payload FROM support_tickets t LEFT JOIN ticket_routing r ON t.ticket_id=r.ticket_id {where}
-                ORDER BY created_at DESC
+                ORDER BY t.created_at DESC, t.ticket_id DESC
                 LIMIT %s OFFSET %s
                 """,
                 params + [page_size, offset],

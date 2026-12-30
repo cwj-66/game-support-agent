@@ -42,7 +42,12 @@ def _public(row: dict) -> dict[str, Any]:
     item["dialogue"] = json.loads(item["dialogue"]) if item.get("dialogue") else []
     for key in ("created_at", "updated_at", "retest_at"):
         if isinstance(item.get(key), datetime):
-            item[key] = item[key].strftime("%Y-%m-%dT%H:%M:%S")
+            # MySQL DATETIME and the retest worker share the application clock.
+            # An offset is required for browsers in another time zone.
+            dt = item[key]
+            item[key] = (dt if dt.tzinfo else dt.astimezone()).isoformat()
+    # updated_at has second precision. Two reviewers can submit within the same second.
+    item["revision"] = hashlib.sha256(json.dumps(item, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return item
 
 
@@ -57,6 +62,8 @@ def save_item(source: str, session_id: str, player_uid: str, question: str,
                    (dedupe_key, visitor, source, session_id, player_uid, question, ai_answer, dialogue)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                ON DUPLICATE KEY UPDATE
+                   retest_answer = IF(VALUES(source) = 'feedback', NULL, retest_answer),
+                   retest_at = IF(VALUES(source) = 'feedback', NULL, retest_at),
                    status = IF(VALUES(source) = 'feedback' AND status = 'resolved', 'labeled', status),
                    ai_answer = IF(VALUES(source) = 'handoff', ai_answer, VALUES(ai_answer)),
                    dialogue = VALUES(dialogue),
@@ -88,13 +95,20 @@ def get_item(item_id: int) -> Optional[dict[str, Any]]:
     return _public(row) if row else None
 
 
-def update_item(item_id: int, **fields: Any) -> Optional[dict[str, Any]]:
+def update_item(item_id: int, *, expected_revision: str, **fields: Any) -> Optional[dict[str, Any]]:
     """字段名只来自服务端代码，不接收请求里的键。"""
     columns = ", ".join(f"{name}=%s" for name in fields)
+    read = "SELECT * FROM improvement_items WHERE id=%s AND visitor=%s"
+    key = (item_id, _visitor())
     with get_mysql_conn() as conn, conn.cursor() as cur:
+        cur.execute(read + " FOR UPDATE", key)
+        row = cur.fetchone()
+        if not row or _public(row)["revision"] != expected_revision:
+            return None
         cur.execute(f"UPDATE improvement_items SET {columns} WHERE id=%s AND visitor=%s",
-                    (*fields.values(), item_id, _visitor()))
-    return get_item(item_id)
+                    (*fields.values(), *key))
+        cur.execute(read, key)
+        return _public(cur.fetchone())
 
 
 def list_cases() -> list[dict[str, Any]]:

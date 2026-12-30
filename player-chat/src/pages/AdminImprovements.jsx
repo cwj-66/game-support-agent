@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Input, Skeleton, Table, message } from 'antd'
+import { Input, Modal, Skeleton, Table, message } from 'antd'
 import SupportDrawer from '../components/SupportDrawer'
 import Glass from '../components/Glass'
 import GlassSelect from '../components/GlassSelect'
@@ -8,7 +8,6 @@ import { demoFetch } from '../access'
 import { readError } from '../api'
 import { API_BASE } from '../config'
 import { AUTH_HEADERS, REVIEWER_ID } from '../adminAuth'
-import { displayText } from '../displayText'
 import { formatTime } from '../ticketMeta'
 import './AdminPage.css'
 
@@ -24,12 +23,17 @@ const SPEAKER = { user: '玩家', agent: '客服助手', human: '人工客服' }
 const ROW = { user: 'user', agent: 'agent ai', human: 'agent human' }
 const options = (map) => Object.entries(map).map(([value, item]) => ({ value, label: item.label || item }))
 const PAGE_SIZE = 10
+const countChars = value => Array.from(value).length
+const fieldCount = { max: 2000, strategy: countChars }
 
 async function request(path, options = {}) {
   const res = await demoFetch(`${API_BASE}/improvements${path}`, {
     ...options, headers: { 'Content-Type': 'application/json', ...AUTH_HEADERS },
   })
-  if (!res.ok) throw new Error((await readError(res, '操作失败，请稍后再试')).message)
+  if (!res.ok) {
+    const error = await readError(res, '操作失败，请稍后再试')
+    throw Object.assign(new Error(error.message), { status: res.status })
+  }
   return res.json()
 }
 const report = (error) => message.error(error instanceof TypeError ? '网络异常，请稍后再试' : error.message)
@@ -43,6 +47,8 @@ export default function AdminImprovements() {
   const [current, setCurrent] = useState(null)
   const [draft, setDraft] = useState({ question: '', cause: null, answer: '' })
   const [busy, setBusy] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const [discard, setDiscard] = useState('')
   const trigger = useRef(null)
   const sequence = useRef(0)
 
@@ -58,41 +64,73 @@ export default function AdminImprovements() {
       if (page > last) setPage(last)
       else setData(next)
     } catch {
-      if (id === sequence.current) setFailed(true)
+      if (id === sequence.current) { setData(null); setFailed(true) }
     }
   }, [page, filter])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    setData(null)
+    load()
+    const counter = sequence
+    return () => { counter.current++ }
+  }, [load])
 
   const show = (item) => {
+    setConflict(false)
     setCurrent(item)
+    setData(prev => prev && { ...prev, items: prev.items.map(row => row.id === item.id ? item : row) })
     setDraft({ question: item.question, cause: item.cause, answer: item.correct_answer || '' })
   }
   const dirty = current && (draft.question.trim() !== current.question || draft.cause !== current.cause
     || draft.answer.trim() !== (current.correct_answer || ''))
-  const ready = draft.question.trim() && draft.cause && draft.answer.trim()
+  const questionError = !draft.question.trim() ? '问题不能为空'
+    : countChars(draft.question) > fieldCount.max ? '问题不能超过 2000 字' : ''
+  const answerError = countChars(draft.answer) > fieldCount.max ? '正确答案不能超过 2000 字' : ''
+  const invalid = !!(questionError || answerError)
+  const ready = !invalid && draft.cause && draft.answer.trim()
+  const blocked = !!busy || conflict
+
+  const handleError = (error) => {
+    if (error.status === 409) { setConflict(true); load() }
+    else report(error)
+  }
+
+  const leave = async (action, confirmed = false) => {
+    if (busy) return
+    if (dirty && !confirmed) { setDiscard(action); return }
+    setDiscard('')
+    if (action === 'close') { setCurrent(null); return }
+    setBusy('reload')
+    try { show(await request(`/${current.id}`)) }
+    catch (error) { report(error) } finally { setBusy('') }
+  }
 
   const save = async (status, done) => {
     setBusy(status)
     try {
       await request(`/${current.id}`, { method: 'PATCH', body: JSON.stringify({
-        status, question: draft.question, cause: draft.cause, correct_answer: draft.answer, reviewer_id: REVIEWER_ID,
+        status, question: draft.question.trim(), cause: draft.cause, correct_answer: draft.answer.trim(),
+        reviewer_id: REVIEWER_ID, expected_revision: current.revision,
       }) }).then(show)
       message.success(done)
       load()
-    } catch (error) { report(error) } finally { setBusy('') }
+    } catch (error) { handleError(error) } finally { setBusy('') }
   }
   const retest = async () => {
     setBusy('retest')
-    try { show(await request(`/${current.id}/retest`, { method: 'POST' })) }
-    catch (error) { report(error) } finally { setBusy('') }
+    try {
+      show(await request(`/${current.id}/retest`, {
+        method: 'POST', body: JSON.stringify({ expected_revision: current.revision }),
+      }))
+      load()
+    } catch (error) { handleError(error) } finally { setBusy('') }
   }
 
   const columns = [
     {
       title: '问题', dataIndex: 'question', key: 'question',
       render: (text, item) => <button type="button" className="ticket-link" onClick={(e) => { trigger.current = e.currentTarget; show(item) }}>
-        <span className="ticket-title" title={displayText(text)}>{displayText(text)}</span><span className="ticket-id num">UID {item.player_uid}</span>
+        <span className="ticket-title" title={text}>{text}</span><span className="ticket-id num">UID {item.player_uid}</span>
       </button>,
     },
     { title: '来源', dataIndex: 'source', key: 'source', width: 120, render: (v) => <span className="cell-muted">{SOURCE[v]}</span> },
@@ -106,12 +144,12 @@ export default function AdminImprovements() {
       <header className="admin-topbar">
         <div><h1>待改进问题</h1></div>
         <div className="admin-topbar-actions">
-          <Glass className="btn btn-sm" onClick={() => navigate('/accounts')}>退出</Glass>
+          <Glass className="btn btn-sm" onClick={() => navigate('/accounts')}>测试账号</Glass>
         </div>
       </header>
 
       <div className="admin-content">
-        <dl className="stat-strip" aria-label="待改进问题统计">
+        <dl className="stat-strip improvement-stats" aria-label="待改进问题统计">
           {Object.entries(STATUS).map(([key, { label }]) => <div key={key}>
             <dt>{label}</dt><dd className="stat-value num">{data ? data.counts[key] : '—'}</dd>
           </div>)}
@@ -144,40 +182,47 @@ export default function AdminImprovements() {
 
       <SupportDrawer returnFocus={trigger} className="improvement-drawer" size={600}
         title={current && <h2>{SOURCE[current.source]} <span className={`chip ${STATUS[current.status].tone}`}>{STATUS[current.status].label}</span></h2>}
-        open={!!current} onClose={() => { if (!busy) setCurrent(null) }}
+        open={!!current} onClose={() => leave('close')}
         extra={current && current.status !== 'ignored' && current.status !== 'resolved'
-          && <Glass className="btn btn-sm" disabled={!!busy} onClick={() => save('ignored', '已标为不处理')}>不处理</Glass>}>
+          && <Glass className="btn btn-sm" disabled={blocked || invalid} onClick={() => save('ignored', '已标为不处理')}>不处理</Glass>}>
         {current && <>
           <section>
             <h3 className="chat-section-label">当时的对话</h3>
-            <div className="chat-history">
+            {current.dialogue.length ? <div className="chat-history">
               {current.dialogue.map((line, index) => <div key={index} className={`chat-bubble-row ${ROW[line.role]}`}>
                 <span className="bubble-sender">{SPEAKER[line.role]}</span>
-                <div className="chat-bubble">{displayText(line.content).replaceAll('**', '')}</div>
+                <div className="chat-bubble">{line.content}</div>
               </div>)}
-            </div>
+            </div> : <p className="cell-muted">{current.ai_answer || '暂无对话记录'}</p>}
           </section>
 
           <section className="detail-section ticket-editor">
             <h3>标注</h3>
             <label className="field-label" htmlFor="improve-question">问题</label>
-            <Input.TextArea id="improve-question" autoSize={{ minRows: 1, maxRows: 4 }} maxLength={2000}
-              value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} />
+            <Input.TextArea id="improve-question" autoSize={{ minRows: 1, maxRows: 4 }} count={fieldCount}
+              aria-invalid={!!questionError} aria-describedby={questionError ? 'improve-question-error' : undefined}
+              readOnly={blocked} value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} />
+            {questionError && <p id="improve-question-error" role="alert" className="queue-error">{questionError}</p>}
             <label className="field-label" htmlFor="improve-cause">原因</label>
             <GlassSelect id="improve-cause" aria-label="原因" value={draft.cause || undefined} placeholder="选择原因"
-              options={options(CAUSE)} onChange={(cause) => setDraft({ ...draft, cause })} />
+              disabled={blocked} options={options(CAUSE)} onChange={(cause) => setDraft({ ...draft, cause })} />
             <label className="field-label" htmlFor="improve-answer">正确答案</label>
-            <Input.TextArea id="improve-answer" autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000}
-              value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} />
-            <Glass tone="accent" className="btn btn-primary" disabled={!!busy || !ready || (!dirty && ['labeled', 'resolved'].includes(current.status))}
-              onClick={() => save('labeled', '标注已保存')}>{busy === 'labeled' ? '正在保存…' : '保存标注'}</Glass>
+            <Input.TextArea id="improve-answer" autoSize={{ minRows: 3, maxRows: 8 }} count={fieldCount}
+              aria-invalid={!!answerError} aria-describedby={answerError ? 'improve-answer-error' : undefined}
+              readOnly={blocked} value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} />
+            {answerError && <p id="improve-answer-error" role="alert" className="queue-error">{answerError}</p>}
+            {conflict ? <div role="alert" className="queue-error">
+              <span>这条记录已更新，当前内容未提交。</span>
+              <Glass className="btn" disabled={!!busy} onClick={() => leave('reload')}>查看最新版本</Glass>
+            </div> : <Glass tone="accent" className="btn btn-primary" disabled={!!busy || !ready || (!dirty && ['labeled', 'resolved'].includes(current.status))}
+              onClick={() => save('labeled', '标注已保存')}>{busy === 'labeled' ? '正在保存…' : '保存标注'}</Glass>}
           </section>
 
-          {current.correct_answer && current.status !== 'ignored' && <section className="detail-section">
+          {current.correct_answer && !dirty && !conflict && ['labeled', 'resolved'].includes(current.status) && <section className="detail-section">
             <h3>重测</h3>
             {current.retest_answer && <dl className="detail-list retest-result">
-              <dt>现在的回答</dt><dd>{displayText(current.retest_answer).replaceAll('**', '')}</dd>
-              <dt>正确答案</dt><dd>{displayText(current.correct_answer)}</dd>
+              <dt>现在的回答</dt><dd>{current.retest_answer}</dd>
+              <dt>正确答案</dt><dd>{current.correct_answer}</dd>
               <dt>重测时间</dt><dd className="num">{formatTime(current.retest_at)}</dd>
             </dl>}
             <div className="offer-actions">
@@ -188,6 +233,9 @@ export default function AdminImprovements() {
           </section>}
         </>}
       </SupportDrawer>
+      <Modal open={!!discard} title="放弃尚未保存的标注？" onCancel={() => setDiscard('')}
+        okText={discard === 'reload' ? '放弃并重新加载' : '放弃更改'} cancelText="取消"
+        onOk={() => leave(discard, true)} okButtonProps={{ danger: true }} />
     </>
   )
 }

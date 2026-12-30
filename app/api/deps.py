@@ -129,7 +129,9 @@ async def require_reviewer_token(
     if authenticated(request):
         return "demo_reviewer"
     if not settings.REVIEWER_API_KEY:
-        return "dev_reviewer"
+        if settings.DEBUG:
+            return "dev_reviewer"
+        raise HTTPException(status_code=403, detail="请先登录客服工作台")
     if x_reviewer_token != settings.REVIEWER_API_KEY:
         raise HTTPException(status_code=403, detail="审核员 token 无效")
     return x_reviewer_token
